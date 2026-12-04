@@ -892,9 +892,9 @@ export default function App() {
       <main className="main-workspace">
         <div className="workspace-heading">
           <div>
-            <span className="eyebrow">
-              {t(isModelView ? "MODEL WORKSPACE" : "LOCAL WORKSPACE")}
-            </span>
+            {isModelView && (
+              <span className="eyebrow">{t("MODEL WORKSPACE")}</span>
+            )}
             <h1 id="title">{t(view)}</h1>
           </div>
           {isModelView && (
