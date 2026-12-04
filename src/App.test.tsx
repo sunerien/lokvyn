@@ -578,7 +578,13 @@ describe("desktop workspace", () => {
     );
     expect(await screen.findByText("qwen3")).toBeTruthy();
     expect(screen.getByText("gemma4")).toBeTruthy();
-    expect(screen.getByText("Installed")).toBeTruthy();
+    expect(screen.queryByText("LOCAL WORKSPACE")).toBeNull();
+    expect(screen.queryByText("2+ models shown")).toBeNull();
+    expect(screen.queryByText("Live catalog")).toBeNull();
+    expect(
+      screen.queryByText("Catalog data is provided by the Ollama library."),
+    ).toBeNull();
+    expect(await screen.findByText("Installed")).toBeTruthy();
     expect(screen.getByText("25.8M")).toBeTruthy();
     expect(screen.getByText("5.2GB - 9.3GB")).toBeTruthy();
     expect(
@@ -1054,6 +1060,66 @@ describe("desktop workspace", () => {
     ).toHaveLength(1);
     expect(screen.getByText("refresh-fallback-model")).toBeTruthy();
   });
+
+  it.each(["live", "cached"])(
+    "loads sizes for %s catalog rows with empty variants",
+    async (source) => {
+      const observers = stubIntersectionObservers();
+      const model = {
+        name: "inkling-2-mini",
+        description: "A local model.",
+        capabilities: [],
+        downloads: null,
+        sizes: ["26b-a5b"],
+        downloadSize: null,
+        variants: [],
+      };
+      if (source === "cached")
+        vi.mocked(readCatalogPages).mockResolvedValueOnce([
+          { page: 1, models: [model], hasMore: false, savedAt: Date.now() },
+        ]);
+      let resolveDetails: ((value: unknown) => void) | undefined;
+      vi.mocked(invoke).mockImplementation((command) => {
+        if (command === "ollama_connection") return Promise.resolve("0.1.0");
+        if (command === "ollama_catalog")
+          return Promise.resolve({ models: [model], page: 1, hasMore: false });
+        if (command === "ollama_catalog_model")
+          return new Promise((resolve) => {
+            resolveDetails = resolve;
+          });
+        return Promise.resolve([]);
+      });
+      render(<App />);
+      fireEvent.click(
+        screen.getByRole("button", { name: "Navigate to Discover" }),
+      );
+      const row = await screen.findByRole("row", { name: /inkling-2-mini/ });
+      intersect(observers, row);
+      await waitFor(() =>
+        expect(invoke).toHaveBeenCalledWith("ollama_catalog_model", {
+          modelName: "inkling-2-mini",
+        }),
+      );
+      expect(within(row).getByText("Loading...")).toBeTruthy();
+      expect(
+        within(row)
+          .getByRole("button", { name: "Download inkling-2-mini" })
+          .hasAttribute("disabled"),
+      ).toBe(true);
+      await act(async () =>
+        resolveDetails?.({
+          variants: [{ tag: "26b-a5b", downloadSize: "18GB - 20GB" }],
+          downloadSize: "18GB - 20GB",
+        }),
+      );
+      expect(within(row).getByText("18GB - 20GB")).toBeTruthy();
+      expect(
+        within(row)
+          .getByRole("button", { name: "Download inkling-2-mini" })
+          .hasAttribute("disabled"),
+      ).toBe(false);
+    },
+  );
 
   it("uses persisted model details without waiting for Ollama tags", async () => {
     const observers = stubIntersectionObservers();
