@@ -584,7 +584,7 @@ describe("desktop workspace", () => {
     expect(
       screen.queryByText("Catalog data is provided by the Ollama library."),
     ).toBeNull();
-    expect(screen.getByText("Installed")).toBeTruthy();
+    expect(await screen.findByText("Installed")).toBeTruthy();
     expect(screen.getByText("25.8M")).toBeTruthy();
     expect(screen.getByText("5.2GB - 9.3GB")).toBeTruthy();
     expect(
