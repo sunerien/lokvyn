@@ -28,3 +28,6 @@ jobs:
       - run: cargo test --manifest-path src-tauri/Cargo.toml --locked
       - run: cargo clippy --manifest-path src-tauri/Cargo.toml --locked -- -D warnings
       - run: npm run tauri build
+      - run: cargo test --manifest-path src-tauri/Cargo.toml --locked --no-default-features --features native
+      - run: cargo clippy --manifest-path src-tauri/Cargo.toml --locked --no-default-features --features native --all-targets -- -D warnings
+      - run: cargo build --manifest-path src-tauri/Cargo.toml --locked --no-default-features --features native --bin lokvyn-cpui
