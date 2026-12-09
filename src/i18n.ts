@@ -19,6 +19,7 @@ const chinese: Record<string, string> = {
   "Expand sidebar": "展开侧边栏",
   "Navigate to {view}": "导航到{view}",
   "MODEL WORKSPACE": "模型工作区",
+  "LOCAL WORKSPACE": "本地工作区",
   "Browse models": "浏览模型",
   "Connecting to Ollama...": "正在连接 Ollama...",
   "Ollama is unavailable": "Ollama 当前不可用",
@@ -91,6 +92,7 @@ const chinese: Record<string, string> = {
   "Local Ollama": "本地 Ollama",
   "Service available": "服务可用",
   "Ollama library": "Ollama 模型库",
+  "Live catalog": "实时模型目录",
   "Model directory": "模型目录",
   "Model family": "模型系列",
   "Select model size": "选择模型参数",
@@ -101,6 +103,7 @@ const chinese: Record<string, string> = {
   "Change model size": "更改模型参数",
   Size: "大小",
   Focus: "适用方向",
+  "models shown": "个模型",
   "Development build": "开发版本",
   "Find your next model": "发现适合你的模型",
   "Explore model families from the Ollama library.":
@@ -125,6 +128,8 @@ const chinese: Record<string, string> = {
   audio: "音频",
   local: "本地",
   cloud: "云端",
+  "Catalog data is provided by the Ollama library.":
+    "模型目录信息来自 Ollama 官方模型库。",
   Installed: "已安装",
   "Download model": "下载模型",
   "Cloud only": "仅云端可用",

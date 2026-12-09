@@ -285,7 +285,7 @@ export default function WorkspaceViews({
           if (!entry.isIntersecting) continue;
           const modelName = (entry.target as HTMLElement).dataset.catalogModel;
           const model = modelName ? modelsByName.get(modelName) : undefined;
-          if (modelName && model && !model.cloud && !model.variants?.length) {
+          if (modelName && model && !model.cloud && !model.variants) {
             loadCatalogModelDetailsRef.current(modelName);
           }
           observer.unobserve(entry.target);
@@ -306,6 +306,11 @@ export default function WorkspaceViews({
       <section className="discover-view">
         <div className="directory-heading">
           <h2>{t("Ollama library")}</h2>
+          <span className="directory-count" aria-live="polite">
+            {catalog.state === "loaded"
+              ? `${catalog.models.length}${catalog.hasMore ? "+" : ""} ${t("models shown")}`
+              : ""}
+          </span>
           {catalogUpdatedAt !== null && (
             <span className="catalog-last-updated">
               {t("Updated")}{" "}
@@ -325,6 +330,7 @@ export default function WorkspaceViews({
           >
             <RefreshCw size={15} aria-hidden="true" />
           </button>
+          <span className="preview-label">{t("Live catalog")}</span>
         </div>
         <div className="filter-bar">
           <label className="search-field">
@@ -364,6 +370,9 @@ export default function WorkspaceViews({
             )}
           />
         </div>
+        <p className="quiet-note">
+          {t("Catalog data is provided by the Ollama library.")}
+        </p>
         {catalogRefreshError && (
           <p className="quiet-note" role="status">
             {t(
@@ -674,7 +683,7 @@ export default function WorkspaceViews({
                       </div>
                     </td>
                     <td className="directory-size">
-                      {detailState?.state === "error" && !variants?.length ? (
+                      {detailState?.state === "error" && !variants ? (
                         <span className="catalog-detail-error">
                           {t("Could not load model details")}{" "}
                           <button
@@ -688,9 +697,11 @@ export default function WorkspaceViews({
                           </button>
                         </span>
                       ) : detailState?.state === "loading" &&
-                        !variants?.length &&
+                        !variants &&
                         !model.cloud ? (
                         <span>{t("Loading...")}</span>
+                      ) : !variants && !model.cloud ? (
+                        "-"
                       ) : (
                         catalogSize
                       )}
@@ -789,7 +800,7 @@ export default function WorkspaceViews({
                           disabled={
                             !connected ||
                             (!model.cloud &&
-                              !variants?.length &&
+                              !model.variants &&
                               detailState?.state !== "loaded")
                           }
                           onClick={() => {
