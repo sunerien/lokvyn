@@ -879,9 +879,6 @@ h1 {
   gap: 8px;
   margin-top: 14px;
 }
-.discover-view > .filter-bar + .model-directory {
-  margin-top: 16px;
-}
 .filter-bar .search-field {
   flex: 1;
 }
