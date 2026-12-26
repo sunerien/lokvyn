@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { getVersion } from "@tauri-apps/api/app";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import {
   Activity,
@@ -23,7 +23,11 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import WorkspaceViews, { type CatalogModel, type View } from "./WorkspaceViews";
+import WorkspaceViews, {
+  type CatalogModel,
+  type Density,
+  type View,
+} from "./WorkspaceViews";
 import {
   readCatalogPages,
   readModelDetails,
@@ -42,6 +46,7 @@ type Models =
   | { state: "loaded"; models: OllamaModel[] }
   | { state: "error" };
 type OllamaModel = {
+  digest?: string | null;
   name: string;
   size: number | null;
   modifiedAt: string | null;
@@ -66,7 +71,7 @@ type Catalog = {
 type CatalogModelDetails = Pick<CatalogModel, "variants" | "downloadSize">;
 type CatalogModelDetailState =
   | { state: "loading" }
-  | { state: "loaded"; value: CatalogModelDetails }
+  | { state: "loaded"; value: CatalogModelDetails; stale?: boolean }
   | { state: "error" };
 type CachedCatalog = { value: Catalog; savedAt: number };
 type CachedCatalogDetails = { value: CatalogModelDetails; savedAt: number };
@@ -134,7 +139,27 @@ function hasModelConfiguration(details: ModelDetails) {
   );
 }
 
+function readDensity(): Density {
+  try {
+    return localStorage.getItem("lokvyn.density") === "compact"
+      ? "compact"
+      : "standard";
+  } catch {
+    return "standard";
+  }
+}
+
 export default function App() {
+  const [density, setDensity] = useState<Density>(readDensity);
+  function changeDensity(next: Density) {
+    setDensity(next);
+    try {
+      localStorage.setItem("lokvyn.density", next);
+    } catch {
+      // The current window can still use the selected density.
+    }
+  }
+
   const [locale, setLocale] = useState<Locale>(readLocale);
   const [appVersion, setAppVersion] = useState("");
   const t = (source: string) => translate(locale, source);
@@ -169,7 +194,11 @@ export default function App() {
   const [detailsAttempt, setDetailsAttempt] = useState(0);
   const [catalogQuery, setCatalogQuery] = useState("");
   const [catalogSort, setCatalogSort] = useState("popular");
-  const [catalogCapability, setCatalogCapability] = useState("");
+  const [capabilityFilter, setCatalogCapability] = useState("");
+  // A local or cloud filter must also include mixed families.
+  const catalogCapability = ["local", "cloud"].includes(capabilityFilter)
+    ? ""
+    : capabilityFilter;
   const [catalogAttempt, setCatalogAttempt] = useState(0);
   const [catalog, setCatalog] = useState<Catalog>({
     state: "idle",
@@ -229,21 +258,25 @@ export default function App() {
     };
   }, [attempt]);
 
-  useEffect(() => {
-    if (connection.state !== "connected") return;
-    let active = true;
-    invoke<OllamaModel[]>("ollama_models").then(
-      (models) => {
-        if (active) setModels({ state: "loaded", models });
+  const inventoryRequest = useRef(0);
+  const refreshInstalled = useCallback((signal?: AbortSignal) => {
+    const id = ++inventoryRequest.current;
+    const current = () => !signal?.aborted && id === inventoryRequest.current;
+    return invoke<OllamaModel[]>("ollama_models").then(
+      (inventory) => {
+        if (current()) setModels({ state: "loaded", models: inventory });
       },
       () => {
-        if (active) setModels({ state: "error" });
+        if (current()) setModels({ state: "error" });
       },
     );
-    return () => {
-      active = false;
-    };
-  }, [connection, refresh]);
+  }, []);
+  useEffect(() => {
+    if (connection.state !== "connected") return;
+    const controller = new AbortController();
+    void refreshInstalled(controller.signal);
+    return () => controller.abort();
+  }, [connection, refresh, refreshInstalled]);
 
   useEffect(() => {
     if (connection.state !== "connected") return;
@@ -442,7 +475,7 @@ export default function App() {
     setCatalogModelDetails((current) => ({
       ...current,
       [modelName]: cached
-        ? { state: "loaded", value: cached.value }
+        ? { state: "loaded", value: cached.value, stale: true }
         : { state: "loading" },
     }));
     const request = (async () => {
@@ -454,7 +487,11 @@ export default function App() {
             catalogDetailsCache.current.set(modelName, persisted);
             setCatalogModelDetails((current) => ({
               ...current,
-              [modelName]: { state: "loaded", value: persisted.value },
+              [modelName]: {
+                state: "loaded",
+                value: persisted.value,
+                stale: Date.now() - persisted.savedAt >= 30 * 60 * 1000,
+              },
             }));
             if (Date.now() - persisted.savedAt < 30 * 60 * 1000) return;
           }
@@ -483,10 +520,15 @@ export default function App() {
           [modelName]: { state: "loaded", value },
         }));
       } catch {
+        if (cached)
+          catalogDetailsCache.current.set(modelName, {
+            value: cached.value,
+            savedAt: 0,
+          });
         setCatalogModelDetails((current) => ({
           ...current,
           [modelName]: cached
-            ? { state: "loaded", value: cached.value }
+            ? { state: "loaded", value: cached.value, stale: true }
             : { state: "error" },
         }));
       }
@@ -778,7 +820,10 @@ export default function App() {
   ] as const;
 
   return (
-    <div className={`app-shell ${collapsed ? "sidebar-collapsed" : ""}`}>
+    <div
+      className={`app-shell ${collapsed ? "sidebar-collapsed" : ""}`}
+      data-density={density}
+    >
       <header className="topbar">
         <div className="brand">
           <strong>Lokvyn</strong>
@@ -898,12 +943,7 @@ export default function App() {
       </aside>
       <main className="main-workspace">
         <div className="workspace-heading">
-          <div>
-            <span className="eyebrow">
-              {t(isModelView ? "MODEL WORKSPACE" : "LOCAL WORKSPACE")}
-            </span>
-            <h1 id="title">{t(catalogSelection ? "Model details" : view)}</h1>
-          </div>
+          <h1 id="title">{t(catalogSelection ? "Model details" : view)}</h1>
           {isModelView && (
             <button className="primary" onClick={() => setView("Discover")}>
               <Compass size={16} />
@@ -1157,16 +1197,15 @@ export default function App() {
                 catalogSelection={catalogSelection}
                 setCatalogSelection={setCatalogSelection}
                 view={view}
-                models={
-                  models.state === "loaded"
-                    ? models.models.map((model) => model.name)
-                    : []
-                }
+                installedModels={models.state === "loaded" ? models.models : []}
+                refreshInstalled={refreshInstalled}
                 chatModel={chatModel}
                 setChatModel={setChatModel}
                 connected={connection.state === "connected"}
                 locale={locale}
                 setLocale={setLocale}
+                density={density}
+                onDensityChange={changeDensity}
                 appVersion={appVersion}
                 catalog={catalog}
                 catalogUpdatedAt={catalogUpdatedAt}
@@ -1184,7 +1223,7 @@ export default function App() {
                 setCatalogQuery={setCatalogQuery}
                 catalogSort={catalogSort}
                 setCatalogSort={setCatalogSort}
-                catalogCapability={catalogCapability}
+                catalogCapability={capabilityFilter}
                 setCatalogCapability={setCatalogCapability}
                 retryCatalog={retryCatalog}
                 loadMoreCatalog={loadMoreCatalog}

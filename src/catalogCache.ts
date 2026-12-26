@@ -181,6 +181,8 @@ function isDetailsValue(value: unknown): value is CachedModelDetails["value"] {
             typeof variant === "object" &&
             variant !== null &&
             typeof variant.tag === "string" &&
+            (variant.digest == null || typeof variant.digest === "string") &&
+            (variant.cloud == null || typeof variant.cloud === "boolean") &&
             (variant.context == null || typeof variant.context === "string") &&
             (variant.input == null || typeof variant.input === "string") &&
             (variant.downloadSize === null ||
