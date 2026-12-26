@@ -2,6 +2,7 @@
 
 #[cfg(target_os = "macos")]
 mod hardware;
+mod management;
 
 use scraper::{Html, Selector};
 use std::{
@@ -450,6 +451,8 @@ fn valid_model_name(value: &str) -> bool {
 #[derive(Debug, PartialEq)]
 struct OllamaModel {
     digest: Option<String>,
+    parameters: Option<String>,
+    quantization: Option<String>,
     name: String,
     size: Option<u64>,
     modified_at: Option<String>,
@@ -470,6 +473,17 @@ async fn request_json(
     timeout: Duration,
     limit: usize,
 ) -> Result<serde_json::Value, &'static str> {
+    let body = request_bytes(url, method, body, timeout, limit).await?;
+    serde_json::from_slice(&body).map_err(|_| "unavailable")
+}
+
+async fn request_bytes(
+    url: &str,
+    method: reqwest::Method,
+    body: Option<serde_json::Value>,
+    timeout: Duration,
+    limit: usize,
+) -> Result<Vec<u8>, &'static str> {
     let client = reqwest::Client::builder()
         .no_proxy()
         .redirect(reqwest::redirect::Policy::none())
@@ -498,7 +512,7 @@ async fn request_json(
         }
         body.extend_from_slice(&chunk);
     }
-    serde_json::from_slice(&body).map_err(|_| "unavailable")
+    Ok(body)
 }
 
 #[derive(Debug, PartialEq)]
@@ -600,17 +614,62 @@ fn parse_running_models(value: &serde_json::Value) -> Result<Vec<RunningModel>, 
         .collect()
 }
 
+async fn show_model(base: &str, model_name: &str) -> Result<serde_json::Value, &'static str> {
+    request_json(
+        &format!("{base}/api/show"),
+        reqwest::Method::POST,
+        Some(serde_json::json!({ "name": model_name })),
+        Duration::from_secs(3),
+        4 * 1024 * 1024,
+    )
+    .await
+}
+
+async fn needs_embed_preload(base: &str, model_name: &str) -> bool {
+    // Empty chat requests still require completion support. Older servers
+    // may omit capabilities, so keep the chat path as the default.
+    let Ok(info) = show_model(base, model_name).await else {
+        return false;
+    };
+    let Some(capabilities) = info["capabilities"].as_array() else {
+        return false;
+    };
+    let has = |name: &str| capabilities.iter().any(|value| value == name);
+    !has("completion") && (has("decision") || has("embedding"))
+}
+
 async fn set_model_loaded(
-    url: &str,
+    base: &str,
     model_name: &str,
     loaded: bool,
     timeout: Duration,
 ) -> Result<(), &'static str> {
+    if loaded && needs_embed_preload(base, model_name).await {
+        let response = request_json(
+            &format!("{base}/api/embed"),
+            reqwest::Method::POST,
+            Some(serde_json::json!({ "model": model_name, "input": "" })),
+            timeout,
+            64 * 1024,
+        )
+        .await?;
+        if !response["embeddings"].as_array().is_some_and(Vec::is_empty) {
+            return Err("unavailable");
+        }
+        return Ok(());
+    }
     let mut body = serde_json::json!({ "model": model_name, "messages": [], "stream": false });
     if !loaded {
         body["keep_alive"] = serde_json::json!(0);
     }
-    let response = request_json(url, reqwest::Method::POST, Some(body), timeout, 64 * 1024).await?;
+    let response = request_json(
+        &format!("{base}/api/chat"),
+        reqwest::Method::POST,
+        Some(body),
+        timeout,
+        64 * 1024,
+    )
+    .await?;
     let expected_reason = if loaded { "load" } else { "unload" };
     if response.get("done").and_then(serde_json::Value::as_bool) != Some(true)
         || response
@@ -733,7 +792,17 @@ async fn fetch_models(url: &str, timeout: Duration) -> Result<Vec<OllamaModel>, 
                 .map(|value| value.strip_prefix("sha256:").unwrap_or(value))
                 .filter(|value| value.len() == 64 && value.bytes().all(|b| b.is_ascii_hexdigit()))
                 .map(str::to_owned);
+            let detail = |key: &str| {
+                model
+                    .get("details")?
+                    .get(key)?
+                    .as_str()
+                    .filter(|text| !text.trim().is_empty() && text.len() <= 64)
+                    .map(str::to_owned)
+            };
             Ok(OllamaModel {
+                parameters: detail("parameter_size"),
+                quantization: detail("quantization_level"),
                 digest,
                 name,
                 size,
@@ -756,6 +825,8 @@ async fn ollama_models() -> Result<Vec<serde_json::Value>, String> {
                         "size": model.size,
                         "modifiedAt": model.modified_at,
                         "digest": model.digest,
+                        "parameters": model.parameters,
+                        "quantization": model.quantization,
                     })
                 })
                 .collect()
@@ -1073,16 +1144,9 @@ async fn ollama_cancel_pull(model_name: String) -> Result<(), String> {
 
 #[tauri::command]
 async fn ollama_model_details(model_name: String) -> Result<serde_json::Value, String> {
-    let url = "http://127.0.0.1:11434/api/show";
-    let response = request_json(
-        url,
-        reqwest::Method::POST,
-        Some(serde_json::json!({ "name": model_name })),
-        Duration::from_secs(3),
-        4 * 1024 * 1024,
-    )
-    .await
-    .map_err(str::to_owned)?;
+    let response = show_model("http://127.0.0.1:11434", &model_name)
+        .await
+        .map_err(str::to_owned)?;
     let details = parse_model_details(&response).map_err(str::to_owned)?;
     Ok(serde_json::json!({
         "format": details.format,
@@ -1125,8 +1189,9 @@ async fn change_model_state(model_name: String, loaded: bool) -> Result<(), Stri
     if model_name.trim().is_empty() || model_name.len() > 512 {
         return Err("unavailable".to_owned());
     }
+    let _guard = management::MUTATION_LOCK.lock().await;
     set_model_loaded(
-        "http://127.0.0.1:11434/api/chat",
+        "http://127.0.0.1:11434",
         &model_name,
         loaded,
         Duration::from_secs(10 * 60),
@@ -1159,8 +1224,9 @@ async fn ollama_connection() -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::{json, Value};
     use std::{
-        io::{Read, Write},
+        io::{BufRead, BufReader, Read, Write},
         net::TcpListener,
         thread,
         time::Duration,
@@ -1641,7 +1707,7 @@ mod tests {
 
     #[test]
     fn reads_model_metadata_and_omits_invalid_optional_values() {
-        let body = r#"{"models":[{"name":"alpha:latest","digest":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","size":4294967296,"modified_at":"2025-01-02T03:04:05Z"},{"name":"beta:latest","size":"unknown","modified_at":"not-a-date"},{"name":"gamma:latest"}]}"#;
+        let body = r#"{"models":[{"name":"alpha:latest","details":{"parameter_size":"8B","quantization_level":"Q4_K_M"},"digest":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","size":4294967296,"modified_at":"2025-01-02T03:04:05Z"},{"name":"beta:latest","size":"unknown","modified_at":"not-a-date"},{"name":"gamma:latest"}]}"#;
         let response = format!(
             "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n{}",
             body.len(),
@@ -1654,6 +1720,9 @@ mod tests {
         assert_eq!(result[0].name, "alpha:latest");
         assert_eq!(result[0].size, Some(4_294_967_296));
         assert_eq!(result[0].digest.as_deref().map(str::len), Some(64));
+        assert_eq!(result[0].parameters.as_deref(), Some("8B"));
+        assert_eq!(result[0].quantization.as_deref(), Some("Q4_K_M"));
+        assert!(result[1].parameters.is_none());
         assert_eq!(
             result[0].modified_at.as_deref(),
             Some("2025-01-02T03:04:05Z")
@@ -1714,43 +1783,115 @@ mod tests {
         assert!(parse_model_details(&serde_json::json!({})).is_err());
     }
 
+    pub(super) fn with_ollama(
+        requests: Vec<(&'static str, Value, Value)>,
+        run: impl FnOnce(&str) -> Result<(), &'static str>,
+    ) -> Result<(), &'static str> {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let server = thread::spawn(move || {
+            for (route, expected, reply) in requests {
+                let (mut socket, _) = listener.accept().unwrap();
+                let mut reader = BufReader::new(&socket);
+                let mut line = String::new();
+                reader.read_line(&mut line).unwrap();
+                assert_eq!(line.trim(), format!("{route} HTTP/1.1"));
+                let mut length = 0;
+                loop {
+                    line.clear();
+                    assert!(reader.read_line(&mut line).unwrap() > 0);
+                    if line.trim().is_empty() {
+                        break;
+                    }
+                    if let Some(n) = line.to_lowercase().strip_prefix("content-length:") {
+                        length = n.trim().parse().unwrap();
+                    }
+                }
+                if !expected.is_null() {
+                    let mut body = vec![0; length];
+                    reader.read_exact(&mut body).unwrap();
+                    assert_eq!(serde_json::from_slice::<Value>(&body).unwrap(), expected);
+                }
+                let data = if reply.is_null() {
+                    String::new()
+                } else {
+                    reply.to_string()
+                };
+                write!(
+                    socket,
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    data.len(),
+                    data
+                )
+                .unwrap();
+            }
+        });
+        let result = run(&base);
+        // Unblock accept if a regression exits before making all expected calls.
+        let _ = std::net::TcpStream::connect(base.trim_start_matches("http://"));
+        server.join().unwrap();
+        result
+    }
+
     #[test]
-    fn sends_documented_load_and_unload_requests() {
-        for (loaded, expected_reason, body_fragment) in [
-            (true, "load", r#""messages":[]"#),
-            (false, "unload", r#""keep_alive":0"#),
+    fn loads_models_by_capability_and_unloads_without_a_lookup() {
+        let chat = json!({"model":"alpha:latest","messages":[],"stream":false});
+        let embed = json!({"model":"alpha:latest","input":""});
+        let loaded = json!({"done":true,"done_reason":"load"});
+        let empty = json!({"embeddings":[]});
+        for (info, route, expected, reply) in [
+            (
+                json!({"capabilities":["decision","vision"]}),
+                "POST /api/embed",
+                embed.clone(),
+                empty.clone(),
+            ),
+            (
+                json!({"capabilities":["embedding"]}),
+                "POST /api/embed",
+                embed,
+                empty,
+            ),
+            (
+                json!({"capabilities":["completion","embedding"]}),
+                "POST /api/chat",
+                chat.clone(),
+                loaded.clone(),
+            ),
+            (json!({}), "POST /api/chat", chat, loaded),
         ] {
-            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-            let address = listener.local_addr().unwrap();
-            let (sender, receiver) = std::sync::mpsc::channel();
-            thread::spawn(move || {
-                let (mut stream, _) = listener.accept().unwrap();
-                let mut request = [0; 4096];
-                let size = stream.read(&mut request).unwrap();
-                sender
-                    .send(String::from_utf8_lossy(&request[..size]).into_owned())
-                    .unwrap();
-                let body = format!(r#"{{"done":true,"done_reason":"{expected_reason}"}}"#);
-                let response = format!(
-                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n{}",
-                    body.len(),
-                    body
-                );
-                stream.write_all(response.as_bytes()).unwrap();
-            });
-            assert!(tauri::async_runtime::block_on(set_model_loaded(
-                &format!("http://{address}/api/chat"),
-                "alpha:latest",
-                loaded,
-                Duration::from_secs(1),
-            ))
-            .is_ok());
-            let request = receiver.recv_timeout(Duration::from_secs(1)).unwrap();
-            assert!(request.starts_with("POST /api/chat HTTP/1.1\r\n"));
-            assert!(request.contains(r#""model":"alpha:latest""#));
-            assert!(request.contains(body_fragment));
-            assert!(request.contains(r#""stream":false"#));
+            with_ollama(
+                vec![
+                    ("POST /api/show", json!({"name":"alpha:latest"}), info),
+                    (route, expected, reply),
+                ],
+                |base| {
+                    tauri::async_runtime::block_on(set_model_loaded(
+                        base,
+                        "alpha:latest",
+                        true,
+                        Duration::from_secs(1),
+                    ))
+                },
+            )
+            .unwrap();
         }
+        with_ollama(
+            vec![(
+                "POST /api/chat",
+                json!({"model":"alpha:latest","messages":[],"stream":false,"keep_alive":0}),
+                json!({"done":true,"done_reason":"unload"}),
+            )],
+            |base| {
+                tauri::async_runtime::block_on(set_model_loaded(
+                    base,
+                    "alpha:latest",
+                    false,
+                    Duration::from_secs(1),
+                ))
+            },
+        )
+        .unwrap();
     }
 
     #[test]
@@ -1952,6 +2093,7 @@ fn main() {
             local_hardware,
             ollama_connection,
             ollama_models,
+            management::ollama_manage_model,
             ollama_catalog,
             ollama_catalog_model,
             ollama_catalog_quantization,

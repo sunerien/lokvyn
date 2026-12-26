@@ -7,20 +7,17 @@ import {
   Box,
   ChevronRight,
   Compass,
-  Copy,
   Download,
   KeyRound,
   MessageSquare,
   PanelLeftClose,
   PanelLeftOpen,
-  Pencil,
   Play,
   RefreshCw,
   Search,
   Server,
   Settings,
   Square,
-  Trash2,
   X,
 } from "lucide-react";
 import WorkspaceViews, {
@@ -34,6 +31,13 @@ import {
   writeCatalogPage,
   writeModelDetails,
 } from "./catalogCache";
+import ModelManagement from "./ModelManagement";
+import { InstalledFilters } from "./InstalledModels";
+import {
+  initialFilters,
+  filterInstalled,
+  type InstalledModel,
+} from "./installedInventory";
 import { TextInput } from "./FormControls";
 import { readLocale, saveLocale, translate, type Locale } from "./i18n";
 
@@ -43,14 +47,8 @@ type Connection =
   | { state: "unavailable" };
 type Models =
   | { state: "loading" }
-  | { state: "loaded"; models: OllamaModel[]; stale?: boolean }
+  | { state: "loaded"; models: InstalledModel[]; stale?: boolean }
   | { state: "error" };
-type OllamaModel = {
-  digest?: string | null;
-  name: string;
-  size: number | null;
-  modifiedAt: string | null;
-};
 type RunningModel = {
   name: string;
   sizeVram: number | null;
@@ -171,7 +169,20 @@ export default function App() {
     setCatalogSelection(null);
     setCurrentView(next);
   }
-  const [search, setSearch] = useState("");
+  const [installedSearch, setInstalledSearch] = useState("");
+  const [runningSearch, setRunningSearch] = useState("");
+  const [filters, setFilters] = useState(initialFilters);
+  const [notice, setNotice] = useState<{
+    text: string;
+    success: boolean;
+  } | null>(null);
+  const installed = view === "Installed models";
+  const search = installed ? installedSearch : runningSearch;
+  const setSearch = installed ? setInstalledSearch : setRunningSearch;
+  function clearFilters() {
+    setSearch("");
+    setFilters((current) => ({ ...current, runtime: "all" }));
+  }
   const [collapsed, setCollapsed] = useState(false);
   const [chatModel, setChatModel] = useState("");
   const [connection, setConnection] = useState<Connection>({
@@ -262,7 +273,7 @@ export default function App() {
   const refreshInstalled = useCallback((signal?: AbortSignal) => {
     const id = ++inventoryRequest.current;
     const current = () => !signal?.aborted && id === inventoryRequest.current;
-    return invoke<OllamaModel[]>("ollama_models").then(
+    return invoke<InstalledModel[]>("ollama_models").then(
       (inventory) => {
         if (current()) setModels({ state: "loaded", models: inventory });
       },
@@ -300,8 +311,12 @@ export default function App() {
     };
   }, [connection, runningRefresh]);
 
+  const selectedDigest =
+    models.state === "loaded"
+      ? models.models.find((m) => m.name === selectedModel)?.digest
+      : null;
   useEffect(() => {
-    if (!selectedModel) return;
+    if (!selectedModel || models.state === "loading") return;
     let active = true;
     invoke<ModelDetails>("ollama_model_details", {
       modelName: selectedModel,
@@ -316,7 +331,7 @@ export default function App() {
     return () => {
       active = false;
     };
-  }, [selectedModel, detailsAttempt]);
+  }, [selectedModel, detailsAttempt, selectedDigest, models.state]);
 
   useEffect(() => {
     if (view !== "Discover") return;
@@ -584,7 +599,7 @@ export default function App() {
     };
   }, []);
 
-  function refreshModels() {
+  function refreshModelList() {
     setModels({ state: "loading" });
     setRefresh((n) => n + 1);
   }
@@ -593,6 +608,11 @@ export default function App() {
     setRunningModels({ state: "loading" });
     setActionError(false);
     setRunningRefresh((n) => n + 1);
+  }
+
+  function refreshModels() {
+    refreshModelList();
+    refreshRunningModels();
   }
 
   async function loadMoreCatalog() {
@@ -697,7 +717,7 @@ export default function App() {
             : task,
         ),
       );
-      refreshModels();
+      refreshModelList();
     } catch (error) {
       const action = downloadActions.current.get(model);
       downloadActions.current.delete(model);
@@ -790,7 +810,7 @@ export default function App() {
   }
 
   const isModelView = view === "Installed models" || view === "Running models";
-  const sourceModels =
+  const sourceModels: InstalledModel[] =
     view === "Running models"
       ? runningModels.state === "loaded"
         ? runningModels.models.map((model) => ({
@@ -802,9 +822,18 @@ export default function App() {
       : models.state === "loaded"
         ? models.models
         : [];
-  const visibleModels = sourceModels.filter((model) =>
-    model.name.toLowerCase().includes(search.trim().toLowerCase()),
-  );
+  const loadedNames =
+    runningModels.state === "loaded"
+      ? new Set(runningModels.models.map((m) => m.name))
+      : null;
+  const visibleModels = installed
+    ? filterInstalled(sourceModels, loadedNames, search, filters)
+    : sourceModels.filter((model) =>
+        model.name.toLowerCase().includes(search.trim().toLowerCase()),
+      );
+  const inspected = isModelView
+    ? visibleModels.find((m) => m.name === selectedModel)
+    : undefined;
   const navGroups = [
     {
       label: "MODELS",
@@ -957,9 +986,7 @@ export default function App() {
             </button>
           )}
         </div>
-        <div
-          className={`workspace-body ${isModelView ? "with-inspector" : ""}`}
-        >
+        <div className={`workspace-body ${inspected ? "with-inspector" : ""}`}>
           <section className="workspace-content" aria-labelledby="title">
             <div
               className="connection connection-banner"
@@ -988,42 +1015,48 @@ export default function App() {
               </button>
             )}
             {isModelView && connection.state === "connected" && (
-              <div className="models" aria-labelledby="models-title">
+              <div
+                className={installed ? "models installed-models" : "models"}
+                aria-labelledby="models-title"
+              >
                 <div className="models-heading">
                   <label className="search-field">
                     <Search size={16} />
                     <TextInput
                       type="search"
                       aria-label={t(`Search ${view.toLowerCase()}`)}
-                      placeholder={t("Search models...")}
+                      placeholder={t(
+                        installed
+                          ? "Search name, parameters or precision…"
+                          : "Search models...",
+                      )}
                       value={search}
                       onChange={(event) => setSearch(event.target.value)}
                     />
                   </label>
+                  {installed && (
+                    <InstalledFilters
+                      locale={locale}
+                      filters={filters}
+                      onChange={setFilters}
+                      hasStatus={loadedNames !== null}
+                    />
+                  )}
                   <div className="model-actions">
-                    {models.state === "loaded" && (
-                      <button
-                        className="icon-button"
-                        aria-label={t("Refresh models")}
-                        title={t("Refresh models")}
-                        type="button"
-                        onClick={refreshModels}
-                      >
-                        <RefreshCw size={17} />
-                      </button>
-                    )}
-                    {runningModels.state !== "loading" && (
-                      <button
-                        type="button"
-                        className="icon-button"
-                        aria-label={t("Refresh running status")}
-                        title={t("Refresh running status")}
-                        disabled={modelAction !== null}
-                        onClick={refreshRunningModels}
-                      >
-                        <Activity size={17} />
-                      </button>
-                    )}
+                    <button
+                      className="icon-button"
+                      aria-label={t("Refresh models")}
+                      title={t("Refresh models and running status")}
+                      type="button"
+                      disabled={
+                        models.state === "loading" ||
+                        runningModels.state === "loading" ||
+                        modelAction !== null
+                      }
+                      onClick={refreshModels}
+                    >
+                      <RefreshCw size={17} />
+                    </button>
                   </div>
                 </div>
                 <div className="table-caption">
@@ -1033,9 +1066,30 @@ export default function App() {
                       : t("On this computer")}
                   </h2>
                   <span>
+                    {visibleModels.length !== sourceModels.length &&
+                      `${visibleModels.length} / `}
                     {sourceModels.length} {t("models")}
                   </span>
                 </div>
+                {installed && notice && (
+                  <div
+                    className={
+                      notice.success
+                        ? "inventory-notice"
+                        : "inventory-notice failed"
+                    }
+                    role={notice.success ? "status" : "alert"}
+                  >
+                    {t(notice.text)}
+                    <button
+                      className="icon-button"
+                      aria-label={t("Close")}
+                      onClick={() => setNotice(null)}
+                    >
+                      <X size={15} />
+                    </button>
+                  </div>
+                )}
                 <div
                   className="runtime-status"
                   role="status"
@@ -1091,12 +1145,14 @@ export default function App() {
                     <div className="empty-state">
                       <Search size={30} />
                       <h3>{t("No matching models")}</h3>
-                      <p>{t("Try another model name.")}</p>
+                      <button type="button" onClick={clearFilters}>
+                        {t("Clear filters")}
+                      </button>
                     </div>
                   )}
                 </div>
                 {view === "Installed models" && models.state === "error" && (
-                  <button type="button" onClick={refreshModels}>
+                  <button type="button" onClick={refreshModelList}>
                     {t("Retry models")}
                   </button>
                 )}
@@ -1104,8 +1160,16 @@ export default function App() {
                   <>
                     <div className="table-header" aria-hidden="true">
                       <span>{t("Model name")}</span>
-                      <span>{t("Size / Updated")}</span>
+                      {installed ? (
+                        <>
+                          <span>{t("Size")}</span>
+                          <span className="inventory-date">{t("Updated")}</span>
+                        </>
+                      ) : (
+                        <span>{t("Size / Updated")}</span>
+                      )}
                       <span>{t("Runtime")}</span>
+                      {installed && <span>{t("Action")}</span>}
                     </div>
                     <ul className="model-list">
                       {visibleModels.map((model) => {
@@ -1142,29 +1206,82 @@ export default function App() {
                               >
                                 <span className="model-name">
                                   <Box size={18} />
-                                  {model.name}
-                                </span>
-                                {(size || modifiedAt || running) && (
-                                  <span className="model-metadata">
-                                    {size && <span>{size}</span>}
-                                    {modifiedAt && <span>{modifiedAt}</span>}
-                                    {running && (
-                                      <span className="loaded-label">
-                                        {t("Loaded")}
-                                      </span>
-                                    )}
-                                    {running?.sizeVram !== null &&
-                                      running?.sizeVram !== undefined && (
-                                        <span>
-                                          {formatSize(running.sizeVram, locale)}{" "}
-                                          VRAM
-                                        </span>
+                                  <span className="inventory-identity">
+                                    {model.name}
+                                    {installed &&
+                                      (model.parameters ||
+                                        model.quantization) && (
+                                        <small>
+                                          {model.parameters && (
+                                            <span>{model.parameters}</span>
+                                          )}
+                                          {model.quantization && (
+                                            <span>{model.quantization}</span>
+                                          )}
+                                        </small>
                                       )}
                                   </span>
+                                </span>
+                                {installed ? (
+                                  <span className="model-metadata">
+                                    <span className="inventory-size">
+                                      {size ?? "—"}
+                                    </span>
+                                    <span className="inventory-date">
+                                      {modifiedAt ?? "—"}
+                                    </span>
+                                    <span className="inventory-status">
+                                      <span
+                                        className={
+                                          running ? "loaded-label" : ""
+                                        }
+                                      >
+                                        {t(
+                                          !loadedNames
+                                            ? "Unknown"
+                                            : running
+                                              ? "Loaded"
+                                              : "Not loaded",
+                                        )}
+                                      </span>
+                                      {running?.sizeVram != null && (
+                                        <small>
+                                          {formatSize(running.sizeVram, locale)}{" "}
+                                          VRAM
+                                        </small>
+                                      )}
+                                    </span>
+                                  </span>
+                                ) : (
+                                  (size || modifiedAt || running) && (
+                                    <span className="model-metadata">
+                                      {size && <span>{size}</span>}
+                                      {modifiedAt && <span>{modifiedAt}</span>}
+                                      {running && (
+                                        <span className="loaded-label">
+                                          {t("Loaded")}
+                                        </span>
+                                      )}
+                                      {running?.sizeVram !== null &&
+                                        running?.sizeVram !== undefined && (
+                                          <span>
+                                            {formatSize(
+                                              running.sizeVram,
+                                              locale,
+                                            )}{" "}
+                                            VRAM
+                                          </span>
+                                        )}
+                                    </span>
+                                  )
                                 )}
                               </button>
                               <button
-                                className="runtime-button"
+                                className={
+                                  installed
+                                    ? "runtime-button local-runtime"
+                                    : "runtime-button"
+                                }
                                 type="button"
                                 disabled={actionDisabled}
                                 aria-label={
@@ -1241,160 +1358,159 @@ export default function App() {
               />
             )}
           </section>
-          {isModelView && (
+          {selectedModel && inspected && (
             <aside className="inspector" aria-label={t("Model inspector")}>
               <div className="inspector-caption">
                 <span>{t("MODEL INSPECTOR")}</span>
-                {selectedModel && (
-                  <button
-                    type="button"
-                    className="icon-button"
-                    aria-label={t("Back to models")}
-                    title={t("Back to models")}
-                    onClick={() => setSelectedModel(null)}
-                  >
-                    <X size={16} />
-                  </button>
-                )}
+                <button
+                  type="button"
+                  className="icon-button"
+                  aria-label={t("Back to models")}
+                  title={t("Back to models")}
+                  onClick={() => setSelectedModel(null)}
+                >
+                  <X size={16} />
+                </button>
               </div>
-              {!selectedModel && (
-                <div className="empty-state inspector-empty">
-                  <Box size={38} strokeWidth={1.3} />
-                  <h3>{t("Select a model")}</h3>
-                  <p>{t("Details, configuration and model actions.")}</p>
+              <div className="model-details" aria-labelledby="details-title">
+                <div className="models-heading">
+                  <h2 id="details-title">{selectedModel}</h2>
                 </div>
-              )}
-              {connection.state === "connected" && selectedModel !== null && (
-                <div className="model-details" aria-labelledby="details-title">
-                  <div className="inspector-model-icon">
-                    <Box size={26} />
-                  </div>
-                  <span className="eyebrow">{t("LOCAL MODEL")}</span>
-                  <div className="models-heading">
-                    <h2 id="details-title">{selectedModel}</h2>
-                  </div>
-                  <button
-                    className="chat-model-button"
-                    onClick={() => {
-                      setChatModel(selectedModel);
-                      setView("Chat");
-                    }}
-                  >
-                    <MessageSquare size={16} />
-                    {t("Open in Chat")}
-                    <ChevronRight size={14} />
-                  </button>
-                  <div role="status" aria-live="polite">
-                    {details.state === "loading" && (
-                      <p>{t("Loading model details...")}</p>
-                    )}
-                    {details.state === "error" && (
-                      <p>{t("Could not load model details")}</p>
-                    )}
-                    {details.state === "loaded" &&
-                      ![
-                        details.value.format,
-                        details.value.family,
-                        details.value.parameter_size,
-                        details.value.quantization_level,
-                        details.value.parameters,
-                        details.value.template,
-                        details.value.system,
-                        Object.keys(details.value.model_info ?? {}).length > 0,
-                      ].some(Boolean) && (
-                        <p>{t("Model details unavailable")}</p>
-                      )}
-                  </div>
+                {installed && inspected.digest && (
+                  <code className="local-model-id" title={inspected.digest}>
+                    ID · {inspected.digest.slice(0, 12)}
+                  </code>
+                )}
+                <button
+                  className="chat-model-button"
+                  onClick={() => {
+                    setChatModel(selectedModel);
+                    setView("Chat");
+                  }}
+                >
+                  <MessageSquare size={16} />
+                  {t("Open in Chat")}
+                  <ChevronRight size={14} />
+                </button>
+                <div role="status" aria-live="polite">
+                  {details.state === "loading" && (
+                    <p>{t("Loading model details...")}</p>
+                  )}
                   {details.state === "error" && (
-                    <button type="button" onClick={retryDetails}>
-                      {t("Retry details")}
-                    </button>
+                    <p>{t("Could not load model details")}</p>
                   )}
                   {details.state === "loaded" &&
-                    [
+                    ![
                       details.value.format,
                       details.value.family,
                       details.value.parameter_size,
                       details.value.quantization_level,
-                    ].some(Boolean) && (
-                      <dl className="detail-list">
-                        {[
-                          [t("Format"), details.value.format],
-                          [t("Family"), details.value.family],
-                          [t("Parameters"), details.value.parameter_size],
-                          [t("Quantization"), details.value.quantization_level],
-                        ].map(
-                          ([label, value]) =>
-                            value && (
-                              <div key={label}>
-                                <dt>{label}</dt>
-                                <dd>{value}</dd>
-                              </div>
-                            ),
-                        )}
-                      </dl>
-                    )}
-                  {details.state === "loaded" &&
-                    hasModelConfiguration(details.value) && (
-                      <div className="configuration-list">
-                        {[
-                          [t("Model parameters"), details.value.parameters],
-                          [t("Prompt template"), details.value.template],
-                          [t("System prompt"), details.value.system],
-                        ].map(
-                          ([label, value]) =>
-                            value && (
-                              <details key={label}>
-                                <summary>{label}</summary>
-                                <pre>{value}</pre>
-                              </details>
-                            ),
-                        )}
-                        {Object.keys(details.value.model_info ?? {}).length >
-                          0 && (
-                          <details>
-                            <summary>{t("Model information")}</summary>
-                            <dl className="model-info-list">
-                              {Object.entries(
-                                details.value.model_info ?? {},
-                              ).map(([key, value]) => (
+                      details.value.parameters,
+                      details.value.template,
+                      details.value.system,
+                      Object.keys(details.value.model_info ?? {}).length > 0,
+                    ].some(Boolean) && <p>{t("Model details unavailable")}</p>}
+                </div>
+                {details.state === "error" && (
+                  <button type="button" onClick={retryDetails}>
+                    {t("Retry details")}
+                  </button>
+                )}
+                {details.state === "loaded" &&
+                  [
+                    details.value.format,
+                    details.value.family,
+                    details.value.parameter_size,
+                    details.value.quantization_level,
+                  ].some(Boolean) && (
+                    <dl className="detail-list">
+                      {[
+                        [t("Format"), details.value.format],
+                        [t("Family"), details.value.family],
+                        [t("Parameters"), details.value.parameter_size],
+                        [t("Quantization"), details.value.quantization_level],
+                      ].map(
+                        ([label, value]) =>
+                          value && (
+                            <div key={label}>
+                              <dt>{label}</dt>
+                              <dd>{value}</dd>
+                            </div>
+                          ),
+                      )}
+                    </dl>
+                  )}
+                {details.state === "loaded" &&
+                  hasModelConfiguration(details.value) && (
+                    <div className="configuration-list">
+                      {[
+                        [t("Model parameters"), details.value.parameters],
+                        [t("Prompt template"), details.value.template],
+                        [t("System prompt"), details.value.system],
+                      ].map(
+                        ([label, value]) =>
+                          value && (
+                            <details key={label}>
+                              <summary>{label}</summary>
+                              <pre>{value}</pre>
+                            </details>
+                          ),
+                      )}
+                      {Object.keys(details.value.model_info ?? {}).length >
+                        0 && (
+                        <details>
+                          <summary>{t("Model information")}</summary>
+                          <dl className="model-info-list">
+                            {Object.entries(details.value.model_info ?? {}).map(
+                              ([key, value]) => (
                                 <div key={key}>
                                   <dt>{key}</dt>
                                   <dd>{value}</dd>
                                 </div>
-                              ))}
-                            </dl>
-                          </details>
-                        )}
-                      </div>
-                    )}
-                  <div className="model-management">
-                    <div className="section-heading">
-                      <h3>{t("Manage model")}</h3>
-                      <span className="preview-label">{t("Pending")}</span>
+                              ),
+                            )}
+                          </dl>
+                        </details>
+                      )}
                     </div>
-                    <button disabled aria-label={t("Rename model")}>
-                      <Pencil size={15} />
-                      {t("Rename")}
-                    </button>
-                    <button disabled aria-label={t("Duplicate model")}>
-                      <Copy size={15} />
-                      {t("Duplicate")}
-                    </button>
-                    <button
-                      disabled
-                      aria-label={t("Delete model")}
-                      className="danger"
-                    >
-                      <Trash2 size={15} />
-                      {t("Delete model")}
-                    </button>
-                    <span className="quiet-note">
-                      {t("Model management is not connected yet.")}
-                    </span>
-                  </div>
-                </div>
-              )}
+                  )}
+                {installed && (
+                  <ModelManagement
+                    key={selectedModel + ":" + inspected.digest}
+                    locale={locale}
+                    source={selectedModel}
+                    digest={inspected.digest}
+                    names={sourceModels.map((m) => m.name)}
+                    loaded={loadedNames?.has(selectedModel) ?? false}
+                    busy={!loadedNames || modelAction !== null}
+                    onResult={(text, change) => {
+                      setNotice({ text, success: !!change });
+                      if (change) {
+                        if (change.action !== "duplicate") {
+                          setChatModel((current) =>
+                            current === selectedModel
+                              ? (change.target ?? "")
+                              : current,
+                          );
+                          setDownloads((items) =>
+                            items.filter(
+                              (task) =>
+                                task.model !== selectedModel ||
+                                task.state !== "completed",
+                            ),
+                          );
+                        }
+                        if (change.target) {
+                          clearFilters();
+                          openModel(change.target);
+                        } else setSelectedModel(null);
+                      }
+                      void refreshInstalled();
+                      refreshRunningModels();
+                    }}
+                  />
+                )}
+              </div>
             </aside>
           )}
         </div>

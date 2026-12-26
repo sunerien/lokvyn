@@ -299,6 +299,7 @@ h1 {
 .workspace-content
   button:not(.model-select):not(.icon-button):not(.form-select):not(
     .version-cancel,
+    .local-runtime,
     .text-button
   ),
 .empty-state button,
@@ -322,6 +323,7 @@ h1 {
 .workspace-content
   button:not(.model-select):not(.icon-button):not(.form-select):not(
     .version-cancel,
+    .local-runtime,
     .text-button
   ):hover:not(:disabled) {
   background: var(--brand-dark);
@@ -579,43 +581,6 @@ h1 {
   width: 28px;
   height: 28px;
 }
-.inspector-empty {
-  display: grid;
-  justify-items: center;
-  align-content: center;
-  min-height: 240px;
-  padding: 24px 10px;
-  text-align: center;
-  color: #9aa3b2;
-}
-.inspector-empty h2 {
-  margin: 12px 0 5px;
-  color: var(--ink);
-  font-size: 14px;
-}
-.inspector-empty p {
-  max-width: 210px;
-  margin: 0;
-  color: var(--muted);
-  font-size: 12px;
-  line-height: 1.5;
-}
-.model-details .eyebrow {
-  display: block;
-  margin: 9px 0 4px;
-  color: var(--orange);
-  font-size: 11px;
-  font-weight: 700;
-}
-.inspector-model-icon {
-  display: grid;
-  place-items: center;
-  width: 38px;
-  height: 38px;
-  color: var(--brand);
-  background: #eef1f6;
-  border-radius: 6px;
-}
 .model-details .models-heading {
   align-items: flex-start;
   margin-top: 4px;
@@ -663,6 +628,7 @@ h1 {
   color: var(--subtle);
 }
 .detail-list dd,
+.model-info-list dt,
 .model-info-list dd {
   min-width: 0;
   margin: 0;
@@ -712,6 +678,7 @@ h1 {
   overflow-wrap: anywhere;
 }
 .model-info-list {
+  container-type: inline-size;
   margin: 8px 0 0;
 }
 .model-info-list > div {
@@ -721,6 +688,16 @@ h1 {
   padding: 6px 0;
   border-bottom: 1px solid var(--line);
   font-size: 11px;
+}
+@container (max-width: 380px) {
+  .model-info-list > div {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+  }
+  .model-info-list dd {
+    font-size: 12px;
+    line-height: 1.4;
+  }
 }
 .model-management {
   display: grid;
@@ -2260,13 +2237,13 @@ h1 {
   .table-header {
     grid-template-columns: minmax(0, 1fr) 74px 30px;
   }
-  .table-header span:nth-child(2) {
+  .models:not(.installed-models) .table-header span:nth-child(2) {
     display: none;
   }
   .model-select {
     grid-template-columns: minmax(0, 1fr) 74px;
   }
-  .model-metadata > span:not(.loaded-label) {
+  .models:not(.installed-models) .model-metadata > span:not(.loaded-label) {
     display: none;
   }
   .footer-end {
@@ -2424,8 +2401,7 @@ h1 {
 }
 .workspace-content > section,
 .workspace-content > .models,
-.model-details,
-.inspector-empty {
+.model-details {
   animation: view-enter var(--medium) var(--ease) both;
 }
 .model-directory tbody tr,

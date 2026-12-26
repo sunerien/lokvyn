@@ -147,7 +147,8 @@ describe("installed models", () => {
     expect(await screen.findByText("Loading models...")).toBeTruthy();
   });
 
-  it("loads and refreshes the list", async () => {
+  it("refreshes installed models and their running status with one button", async () => {
+    let running: { name: string }[] = [];
     let models: {
       name: string;
       size: number | null;
@@ -164,7 +165,7 @@ describe("installed models", () => {
         command === "ollama_connection"
           ? "0.1.0"
           : command === "ollama_running_models"
-            ? []
+            ? running
             : models,
       ),
     );
@@ -182,11 +183,44 @@ describe("installed models", () => {
       ),
     ).toBeTruthy();
     models = [{ name: "beta:latest", size: null, modifiedAt: null }];
-    fireEvent.click(screen.getByRole("button", { name: "Refresh models" }));
+    running = [{ name: "beta:latest" }];
+    fireEvent.click(screen.getByRole("button", { name: /^Refresh/ }));
     expect(
       await screen.findByRole("button", { name: "beta:latest" }),
     ).toBeTruthy();
     expect(screen.queryByText("alpha:latest")).toBeNull();
+    expect(
+      await screen.findByRole("button", { name: "Unload beta:latest" }),
+    ).toBeTruthy();
+  });
+
+  it("can retry a failed status query from Running models and update both lists", async () => {
+    let fail = true;
+    vi.mocked(invoke).mockImplementation(async (command) => {
+      if (command === "ollama_connection") return "0.1.0";
+      if (command === "ollama_models")
+        return fail ? [] : [ollamaModel("beta:latest")];
+      if (command === "ollama_running_models") {
+        if (fail) throw new Error("offline");
+        return [{ name: "beta:latest" }];
+      }
+      return [];
+    });
+    render(<App />);
+    await screen.findByText("Could not check loaded models");
+    fireEvent.click(
+      screen.getByRole("button", { name: "Navigate to Running models" }),
+    );
+    fail = false;
+    fireEvent.click(screen.getByRole("button", { name: /^Refresh/ }));
+    await screen.findByRole("button", { name: "beta:latest" });
+    expect(screen.queryByText("Could not check loaded models")).toBeNull();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Navigate to Installed models" }),
+    );
+    expect(
+      await screen.findByRole("button", { name: "Unload beta:latest" }),
+    ).toBeTruthy();
   });
 
   it("keeps models visible when optional metadata is missing or invalid", async () => {
@@ -390,6 +424,156 @@ describe("installed models", () => {
     );
     expect(await screen.findByText("Loaded")).toBeTruthy();
     expect(screen.queryByText(/Model state could not be confirmed/)).toBeNull();
+  });
+});
+
+describe("installed model tools", () => {
+  const digest = "a".repeat(64);
+  function inventory(loaded = false, failure = "") {
+    let items = [
+      {
+        ...ollamaModel("alpha:latest"),
+        digest,
+        size: 1024,
+        parameters: "7B",
+        quantization: "Q4_K_M",
+      },
+      { ...ollamaModel("beta:8b"), digest, size: 4096 },
+      { ...ollamaModel("other:latest"), digest },
+    ];
+    vi.mocked(invoke).mockImplementation(async (command, args) => {
+      if (command === "ollama_connection") return "0.1.0";
+      if (command === "ollama_models") return items;
+      if (command === "ollama_running_models")
+        return loaded
+          ? [{ name: "alpha:latest", sizeVram: null, expiresAt: null }]
+          : [];
+      if (command === "ollama_model_details") return { format: "gguf" };
+      if (command === "ollama_manage_model") {
+        const { action, modelName, destination } = args as {
+          action: string;
+          modelName: string;
+          destination: string | null;
+        };
+        if (destination) items = [...items, { ...items[0], name: destination }];
+        if (failure) throw failure;
+        if (action !== "duplicate")
+          items = items.filter((m) => m.name !== modelName);
+      }
+      return [];
+    });
+    render(<App />);
+  }
+  async function open(action: string) {
+    fireEvent.click(
+      await screen.findByRole("button", { name: "alpha:latest" }),
+    );
+    fireEvent.click(await screen.findByRole("button", { name: action }));
+    return within(screen.getByRole("dialog", { name: action }));
+  }
+  it("sorts local versions, filters by runtime and searches quantization without requesting details", async () => {
+    inventory(true);
+    await screen.findByText("Q4_K_M");
+    expect(screen.queryByLabelText("Model inspector")).toBeNull();
+    fireEvent.click(screen.getByRole("combobox", { name: "Sort by" }));
+    fireEvent.click(screen.getByRole("option", { name: "Largest first" }));
+    expect(
+      screen
+        .getAllByRole("listitem")
+        .map((row) => row.querySelector("button")?.getAttribute("aria-label")),
+    ).toEqual(["beta:8b", "alpha:latest", "other:latest"]);
+    fireEvent.click(screen.getByRole("combobox", { name: "Runtime status" }));
+    fireEvent.click(screen.getByRole("option", { name: "Not loaded" }));
+    expect(screen.queryByText("alpha:latest")).toBeNull();
+    fireEvent.change(screen.getByRole("searchbox"), {
+      target: { value: "q4_k_m" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+    fireEvent.change(screen.getByRole("searchbox"), {
+      target: { value: "q4_k_m" },
+    });
+    expect(screen.getByText("alpha:latest")).toBeTruthy();
+    expect(screen.queryByText("beta:8b")).toBeNull();
+    expect(invoke).not.toHaveBeenCalledWith(
+      "ollama_model_details",
+      expect.anything(),
+    );
+  });
+  it.each(["Rename", "Duplicate"])(
+    "validates the destination and refreshes after %s",
+    async (label) => {
+      inventory();
+      const dialog = await open(label + " model");
+      const input = dialog.getByRole("textbox");
+      const confirm = dialog.getByRole("button", { name: label });
+      fireEvent.change(input, { target: { value: "BETA:8b" } });
+      expect(confirm.hasAttribute("disabled")).toBe(true);
+      fireEvent.change(input, { target: { value: "new-name" } });
+      fireEvent.click(confirm);
+      expect(
+        await screen.findByRole("button", { name: "new-name:latest" }),
+      ).toBeTruthy();
+      expect(invoke).toHaveBeenCalledWith("ollama_manage_model", {
+        action: label.toLowerCase(),
+        modelName: "alpha:latest",
+        expectedDigest: digest,
+        destination: "new-name:latest",
+      });
+      expect(
+        Boolean(screen.queryByRole("button", { name: "alpha:latest" })),
+      ).toBe(label === "Duplicate");
+    },
+  );
+  it("requires explicit delete confirmation and removes a stale selection", async () => {
+    inventory();
+    const dialog = await open("Delete model");
+    fireEvent.click(dialog.getByRole("button", { name: "Cancel" }));
+    expect(invoke).not.toHaveBeenCalledWith(
+      "ollama_manage_model",
+      expect.anything(),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Delete model" }));
+    fireEvent.click(
+      within(screen.getByRole("dialog")).getByRole("button", {
+        name: "Delete",
+      }),
+    );
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "alpha:latest" })).toBeNull(),
+    );
+    expect(screen.queryByLabelText("Model inspector")).toBeNull();
+    expect(invoke).toHaveBeenCalledWith("ollama_manage_model", {
+      action: "delete",
+      modelName: "alpha:latest",
+      expectedDigest: digest,
+      destination: null,
+    });
+  });
+  it("protects a loaded model and still permits duplication", async () => {
+    inventory(true);
+    fireEvent.click(
+      await screen.findByRole("button", { name: "alpha:latest" }),
+    );
+    for (const name of ["Rename model", "Delete model"])
+      expect(
+        screen.getByRole("button", { name }).hasAttribute("disabled"),
+      ).toBe(true);
+    expect(
+      screen
+        .getByRole("button", { name: "Duplicate model" })
+        .hasAttribute("disabled"),
+    ).toBe(false);
+  });
+  it("reports a partial rename and refreshes both tags", async () => {
+    inventory(false, "partial");
+    const dialog = await open("Rename model");
+    fireEvent.change(dialog.getByRole("textbox"), {
+      target: { value: "second" },
+    });
+    fireEvent.click(dialog.getByRole("button", { name: "Rename" }));
+    expect(await screen.findByText(/Both names/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "second:latest" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "alpha:latest" })).toBeTruthy();
   });
 });
 

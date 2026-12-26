@@ -1,6 +1,8 @@
 # Lokvyn
 
-Lokvyn is a desktop GUI focused on local Ollama. It checks the connection, lists installed and running models with refresh and retry, shows available model sizes and update times, displays read-only model metadata and configuration, and loads or unloads installed models in Ollama memory. The desktop workspace also includes clearly marked preview views for model discovery, downloads, chat, and API access; these do not yet perform those operations. Model rename, duplicate, deletion, chat generation, downloads, API key management, history, remote endpoints, and other services are not implemented.
+Lokvyn is a desktop GUI for local Ollama. You can discover and download models, search installed models by name, parameter count or quantization, and filter by running status. A single refresh updates both the installed list and the running status. Select a model to inspect its metadata and configuration, load or unload it, or manage its local name.
+
+Duplicating a model creates another name for the same weights. Renaming copies the model, verifies the new tag against the original digest, then removes the old tag. If the last step fails, both names may remain. Refresh the list before retrying. Unload a model before renaming or deleting it. Deletion requires confirmation.
 
 The application connects only to `127.0.0.1:11434`. When Ollama is installed and the service is not already running, Lokvyn starts `ollama serve` in the background without opening the Ollama GUI. An existing service is reused. If Ollama is unavailable, install it and retry from the application. The address is not configurable.
 
