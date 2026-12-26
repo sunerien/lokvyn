@@ -1,0 +1,218 @@
+.installed-models {
+  container-type: inline-size;
+  --inventory-columns: minmax(0, 1fr) 14% 23% 15% 84px;
+}
+.installed-models > .models-heading {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 152px 174px auto;
+  gap: 8px;
+}
+.installed-models .models-heading .search-field {
+  max-width: none;
+  margin: 0;
+  order: initial;
+  min-height: 38px;
+}
+.installed-models :is(.table-header, .model-row) {
+  grid-template-columns: var(--inventory-columns);
+  padding-inline: 12px;
+  align-items: center;
+  gap: 10px;
+}
+.installed-models .table-header > :last-child {
+  text-align: center;
+}
+.installed-models .model-select {
+  grid-column: 1 / -2;
+  grid-template-columns: subgrid;
+  column-gap: inherit;
+  align-items: center;
+}
+.installed-models .model-name {
+  font-size: 13px;
+  color: var(--ink);
+}
+.installed-models .model-select:hover .model-name,
+.installed-models .selected .model-name {
+  color: var(--brand-dark);
+}
+.inventory-identity {
+  min-width: 0;
+}
+.inventory-identity small {
+  display: flex;
+  gap: 4px 10px;
+  flex-wrap: wrap;
+  margin-top: 4px;
+  font-size: 11px;
+  color: var(--subtle);
+  font-weight: 400;
+}
+.inventory-identity small span + span {
+  border-left: 1px solid var(--line-strong);
+  padding-left: 10px;
+}
+.inventory-size,
+.inventory-date {
+  font-variant-numeric: tabular-nums;
+}
+.inventory-status {
+  display: grid;
+  gap: 3px;
+  color: var(--muted);
+}
+.inventory-status small {
+  font-size: 11px;
+}
+.installed-models .model-list li:not(.selected):hover {
+  background: var(--surface-muted);
+}
+.installed-models .local-runtime {
+  min-width: 0;
+  padding: 0 5px;
+  min-height: 30px;
+  font-size: 12px;
+  background: var(--surface);
+  color: var(--brand-dark);
+  border-color: var(--line-strong);
+}
+.installed-models .model-row .runtime-button:hover:not(:disabled) {
+  box-shadow: inset 0 0 0 1px var(--brand);
+}
+@container (max-width: 710px) {
+  .installed-models > .models-heading {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  }
+  .installed-models .search-field {
+    grid-column: 1 / -1;
+  }
+  .installed-models :is(.model-row, .table-header) {
+    --inventory-columns: minmax(0, 1fr) 17% 20% 79px;
+    padding-inline: 8px;
+    gap: 6px;
+  }
+  .installed-models .inventory-date {
+    display: none;
+  }
+}
+@container (max-width: 440px) {
+  .installed-models > .models-heading {
+    grid-template-columns: 1fr 1fr;
+  }
+  .installed-models .models-heading .search-field {
+    grid-column: 1 / -1;
+    padding-right: 46px;
+    grid-row: 1;
+  }
+  .installed-models .model-actions {
+    grid-column: 1/-1;
+    grid-row: 1;
+    justify-self: end;
+    padding-right: 4px;
+    z-index: 1;
+  }
+
+  .installed-models :is(.model-row, .table-header) {
+    --inventory-columns: minmax(0, 1fr) 23% 68px;
+    padding-inline: 5px;
+  }
+  .installed-models .inventory-status,
+  .installed-models .table-header > :nth-child(4) {
+    display: none;
+  }
+  .installed-models .model-name svg {
+    display: none;
+  }
+}
+.inventory-notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--success);
+  padding: 3px 8px;
+  font-size: 12px;
+  background: var(--surface-muted);
+  margin-bottom: 8px;
+}
+.inventory-notice.failed {
+  color: var(--danger);
+}
+.model-management > button:not(:disabled) {
+  cursor: pointer;
+  font-size: 12px;
+}
+.model-management > button:hover:not(:disabled) {
+  border-color: currentColor;
+}
+.model-management .danger {
+  grid-column: 1/-1;
+}
+.manage-dialog {
+  width: min(420px, calc(100vw - 32px));
+  padding: 20px;
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  box-shadow: 0 12px 56px rgb(16 32 64 / 20%);
+  overflow-wrap: anywhere;
+}
+.manage-dialog::backdrop {
+  background: rgb(16 32 64 / 28%);
+}
+.manage-dialog h2 {
+  font-size: 17px;
+  margin: 0 0 14px;
+}
+.manage-dialog strong {
+  font-size: 14px;
+}
+.manage-dialog p {
+  color: var(--subtle);
+  line-height: 1.55;
+  margin: 6px 0 16px;
+}
+.manage-dialog .unavailable {
+  color: var(--danger);
+}
+.manage-dialog label {
+  display: grid;
+  gap: 6px;
+  font-weight: 600;
+}
+.manage-dialog input {
+  width: 100%;
+  font-weight: 400;
+}
+.manage-dialog #name-hint {
+  font-size: 12px;
+}
+.manage-dialog footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 20px;
+}
+.manage-dialog .danger {
+  background: var(--danger);
+  border-color: var(--danger);
+}
+.manage-dialog .danger:hover:not(:disabled) {
+  background: #a22530;
+}
+@media (max-width: 900px) {
+  .workspace-body.with-inspector:has(.installed-models) .inspector {
+    order: -1;
+    border-bottom: 1px solid var(--line);
+    border-top: 0;
+    min-height: auto;
+  }
+}
+.local-model-id {
+  display: block;
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
