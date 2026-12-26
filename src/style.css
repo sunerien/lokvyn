@@ -855,14 +855,6 @@ h1 {
   font-size: 14px;
   font-weight: 650;
 }
-.directory-count {
-  color: var(--muted);
-  font-size: 13px;
-  font-variant-numeric: tabular-nums;
-}
-.directory-heading .preview-label {
-  margin-left: auto;
-}
 .catalog-last-updated {
   color: var(--muted);
   font-size: 11px;
@@ -892,6 +884,9 @@ h1 {
 .section-toolbar > .inline {
   min-width: 0;
   flex: 1;
+}
+.filter-bar + .model-directory {
+  margin-top: 16px;
 }
 .discover-view > .quiet-note {
   margin: 10px 0 16px;
@@ -1654,9 +1649,6 @@ h1 {
   }
 }
 @media (max-width: 440px) {
-  .directory-heading .preview-label {
-    margin-left: 0;
-  }
   .model-directory .directory-capability {
     display: none;
   }
