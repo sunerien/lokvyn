@@ -33,7 +33,9 @@ cargo clippy --manifest-path src-tauri/Cargo.toml --locked -- -D warnings
 npm run tauri build
 ```
 
-CI runs these checks on macOS. Bundling and release distribution are not configured yet. See [the architecture draft](docs/architecture.md) for current boundaries and outstanding decisions.
+CI runs on pull requests and pushes to `main`. Each new PR update cancels the previous run for that PR. Frontend checks run on Ubuntu in parallel with Rust checks and the Tauri build on macOS. The macOS job caches Cargo dependencies and their compiled artifacts for `src-tauri`.
+
+Bundling and release distribution are not configured yet. See [the architecture draft](docs/architecture.md) for current boundaries and outstanding decisions.
 
 With a local Ollama server running, verify the real connection separately:
 
