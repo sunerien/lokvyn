@@ -16,6 +16,7 @@ import {
   X,
 } from "lucide-react";
 import { translate, type Locale } from "./i18n";
+import ModelVersionDialog, { type ModelVersion } from "./ModelVersionDialog";
 import { Select, TextArea, TextInput } from "./FormControls";
 
 export type View =
@@ -35,7 +36,7 @@ export type CatalogModel = {
   downloads: string | null;
   sizes: string[];
   downloadSize?: string | null;
-  variants?: { tag: string; downloadSize: string | null }[];
+  variants?: ModelVersion[];
 };
 
 type Catalog = {
@@ -117,15 +118,21 @@ function modelCatalogSize(model: CatalogModel) {
     : `${smallest.label} - ${largest.label}`;
 }
 
-function variantsForParameter(
-  variants: CatalogModel["variants"],
-  parameterSize: string,
-) {
-  return (variants ?? []).filter(
-    (variant) =>
-      variant.tag === parameterSize ||
-      variant.tag.startsWith(`${parameterSize}-`),
+function installedTags(modelName: string, models: string[]) {
+  return models
+    .filter((name) => name === modelName || name.startsWith(modelName + ":"))
+    .map((name) => name.split(":")[1] ?? "latest");
+}
+
+function downloadVersions(model: CatalogModel): ModelVersion[] {
+  const versions = model.variants ?? [];
+  // A partial tags page can omit parameter choices advertised by the catalog.
+  const missing = model.sizes.filter(
+    (size) =>
+      !versions.some(({ tag }) => tag === size || tag.startsWith(`${size}-`)),
   );
+  if (!missing.length) return versions;
+  return [...versions, ...missing.map((tag) => ({ tag, downloadSize: null }))];
 }
 
 function ModelSelector({
@@ -208,12 +215,9 @@ export default function WorkspaceViews({
 }) {
   const t = (source: string) => translate(locale, source);
   const [apiModel, setApiModel] = useState("");
-  const [selectedModelSizes, setSelectedModelSizes] = useState<
-    Record<string, string>
-  >({});
-  const [choosingModelVariant, setChoosingModelVariant] = useState<{
+  const [picker, setPicker] = useState<{
     modelName: string;
-    parameterSize: string | null;
+    versions: ModelVersion[];
   } | null>(null);
   const catalogEndRef = useRef<HTMLDivElement>(null);
   const catalogRowsRef = useRef<HTMLTableSectionElement>(null);
@@ -222,16 +226,6 @@ export default function WorkspaceViews({
   const autoLoadPending = useRef(false);
   const selectedChat = models.includes(chatModel) ? chatModel : "";
   const selectedApi = models.includes(apiModel) ? apiModel : "";
-  const cancelModelDownload = (model: string) => {
-    cancelDownload(model);
-    const modelName = model.split(":")[0];
-    setSelectedModelSizes((current) => {
-      if (!(modelName in current)) return current;
-      const next = { ...current };
-      delete next[modelName];
-      return next;
-    });
-  };
 
   useEffect(() => {
     loadMoreCatalogRef.current = loadMoreCatalog;
@@ -392,7 +386,6 @@ export default function WorkspaceViews({
           <tbody ref={catalogRowsRef}>
             {catalog.state === "loaded" &&
               catalog.models.map((model) => {
-                const savedTag = selectedModelSizes[model.name] ?? "";
                 const detailState = catalogModelDetails[model.name];
                 const variants =
                   detailState?.state === "loaded"
@@ -410,64 +403,20 @@ export default function WorkspaceViews({
                       ? detailState.value.downloadSize
                       : model.downloadSize,
                 };
-                const selectedTag =
-                  model.sizes.includes(savedTag) ||
-                  variants?.some((variant) => variant.tag === savedTag)
-                    ? savedTag
-                    : model.sizes.length === 1
-                      ? model.sizes[0]
-                      : (model.sizes.find((size) =>
-                          models.includes(`${model.name}:${size}`),
-                        ) ?? "");
-                const selectedParameterSize = model.sizes.find(
-                  (size) =>
-                    selectedTag === size || selectedTag.startsWith(`${size}-`),
-                );
-                const targetModel = selectedTag
-                  ? `${model.name}:${selectedTag}`
-                  : model.name;
-                const installed = models.some(
-                  (name) =>
-                    name === targetModel ||
-                    (!selectedTag && name === `${model.name}:latest`),
-                );
+                const versions = downloadVersions(detailedModel);
+                const localTags = installedTags(model.name, models);
+                const allInstalled = versions.length
+                  ? versions.every(({ tag }) => localTags.includes(tag))
+                  : localTags.includes("latest");
+                const targetModel =
+                  versions.length === 1
+                    ? `${model.name}:${versions[0].tag}`
+                    : model.name;
                 const task = downloads.find(
                   (item) =>
-                    !model.cloud &&
-                    (item.model === targetModel ||
-                      (item.model.split(":")[0] === model.name &&
-                        ["queued", "downloading", "paused"].includes(
-                          item.state,
-                        ))),
+                    !model.cloud && item.model.split(":")[0] === model.name,
                 );
                 const catalogSize = modelCatalogSize(detailedModel);
-                const sizeOptions = model.sizes.map((size) => {
-                  const downloadSize = variants?.find(
-                    (variant) => variant.tag === size,
-                  )?.downloadSize;
-                  return {
-                    value: size,
-                    label: downloadSize ? `${size} · ${downloadSize}` : size,
-                  };
-                });
-                const quantizationOptions =
-                  choosingModelVariant?.modelName === model.name &&
-                  choosingModelVariant.parameterSize
-                    ? variantsForParameter(
-                        variants,
-                        choosingModelVariant.parameterSize,
-                      )
-                    : [];
-                const recommendedTag = choosingModelVariant?.parameterSize
-                  ? (quantizationOptions.find((variant) =>
-                      variant.tag.toLowerCase().endsWith("-q4_k_m"),
-                    )?.tag ??
-                    quantizationOptions.find(
-                      (variant) =>
-                        variant.tag === choosingModelVariant.parameterSize,
-                    )?.tag ??
-                    quantizationOptions[0]?.tag)
-                  : undefined;
                 return (
                   <tr key={model.name} data-catalog-model={model.name}>
                     <th scope="row">
@@ -479,120 +428,6 @@ export default function WorkspaceViews({
                             <span className="model-size-hints">
                               {model.sizes.join(" · ")}
                             </span>
-                          )}
-                          {choosingModelVariant?.modelName === model.name && (
-                            <div className="model-variant-picker">
-                              {choosingModelVariant.parameterSize === null ? (
-                                <>
-                                  <span className="variant-choice-label">
-                                    {t("Select model size")}
-                                  </span>
-                                  <div
-                                    className="model-variant-options"
-                                    role="group"
-                                    aria-label={`${t("Select model size")}: ${model.name}`}
-                                  >
-                                    {sizeOptions.map((option) => (
-                                      <button
-                                        className="model-variant-option"
-                                        type="button"
-                                        key={option.value}
-                                        disabled={!connected}
-                                        onClick={() => {
-                                          const selectedVariants =
-                                            variantsForParameter(
-                                              variants,
-                                              option.value,
-                                            );
-                                          if (selectedVariants.length > 1) {
-                                            setChoosingModelVariant({
-                                              modelName: model.name,
-                                              parameterSize: option.value,
-                                            });
-                                            return;
-                                          }
-                                          const tag =
-                                            selectedVariants[0]?.tag ??
-                                            option.value;
-                                          setSelectedModelSizes((current) => ({
-                                            ...current,
-                                            [model.name]: tag,
-                                          }));
-                                          setChoosingModelVariant(null);
-                                          startDownload(`${model.name}:${tag}`);
-                                        }}
-                                      >
-                                        {option.label}
-                                      </button>
-                                    ))}
-                                  </div>
-                                </>
-                              ) : (
-                                <>
-                                  <span className="variant-choice-label">
-                                    {t("Select quantization version")}
-                                  </span>
-                                  <div
-                                    className="model-variant-options quantization-options"
-                                    role="group"
-                                    aria-label={`${t("Select quantization version")}: ${model.name}:${choosingModelVariant.parameterSize}`}
-                                  >
-                                    {quantizationOptions.map((variant) => {
-                                      const recommended =
-                                        variant.tag === recommendedTag;
-                                      return (
-                                        <button
-                                          className={`model-variant-option quantization-option${recommended ? " recommended" : ""}`}
-                                          type="button"
-                                          key={variant.tag}
-                                          disabled={!connected}
-                                          aria-label={`${model.name}:${variant.tag} · ${variant.downloadSize ?? t("Size unavailable")}${recommended ? ` · ${t("Recommended")}` : ""}`}
-                                          onClick={() => {
-                                            setSelectedModelSizes(
-                                              (current) => ({
-                                                ...current,
-                                                [model.name]: variant.tag,
-                                              }),
-                                            );
-                                            setChoosingModelVariant(null);
-                                            startDownload(
-                                              `${model.name}:${variant.tag}`,
-                                            );
-                                          }}
-                                        >
-                                          <span className="quantization-tag">
-                                            {model.name}:{variant.tag}
-                                          </span>
-                                          <span className="quantization-size">
-                                            {variant.downloadSize ??
-                                              t("Size unavailable")}
-                                          </span>
-                                          {recommended && (
-                                            <span className="quantization-recommended">
-                                              {t("Recommended")}
-                                            </span>
-                                          )}
-                                        </button>
-                                      );
-                                    })}
-                                  </div>
-                                  {model.sizes.length > 1 && (
-                                    <button
-                                      className="variant-back-button"
-                                      type="button"
-                                      onClick={() =>
-                                        setChoosingModelVariant({
-                                          modelName: model.name,
-                                          parameterSize: null,
-                                        })
-                                      }
-                                    >
-                                      {t("Change model size")}
-                                    </button>
-                                  )}
-                                </>
-                              )}
-                            </div>
                           )}
                           {(task?.state === "queued" ||
                             task?.state === "downloading" ||
@@ -710,7 +545,7 @@ export default function WorkspaceViews({
                         >
                           {t("Cloud only")}
                         </span>
-                      ) : installed ? (
+                      ) : allInstalled && !needsDetails ? (
                         <span className="installed-label">
                           {t("Installed")}
                         </span>
@@ -730,7 +565,7 @@ export default function WorkspaceViews({
                             type="button"
                             aria-label={`${t("Cancel download")} ${model.name}`}
                             title={t("Cancel download")}
-                            onClick={() => cancelModelDownload(task.model)}
+                            onClick={() => cancelDownload(task.model)}
                           >
                             <X size={15} aria-hidden="true" />
                           </button>
@@ -752,7 +587,7 @@ export default function WorkspaceViews({
                             type="button"
                             aria-label={`${t("Cancel download")} ${model.name}`}
                             title={t("Cancel download")}
-                            onClick={() => cancelModelDownload(task.model)}
+                            onClick={() => cancelDownload(task.model)}
                           >
                             <X size={15} aria-hidden="true" />
                           </button>
@@ -764,57 +599,40 @@ export default function WorkspaceViews({
                             type="button"
                             aria-label={`${t("Cancel download")} ${model.name}`}
                             title={t("Cancel download")}
-                            onClick={() => cancelModelDownload(task.model)}
+                            onClick={() => cancelDownload(task.model)}
                           >
                             <X size={15} aria-hidden="true" />
                           </button>
                         </div>
-                      ) : choosingModelVariant?.modelName === model.name ? (
-                        <button
-                          className="icon-button destructive"
-                          type="button"
-                          aria-label={`${t("Cancel size selection")} ${model.name}`}
-                          title={t("Cancel size selection")}
-                          onClick={() => setChoosingModelVariant(null)}
-                        >
-                          <X size={15} aria-hidden="true" />
-                        </button>
                       ) : (
-                        <button
-                          className="icon-button"
-                          aria-label={`${t("Download")} ${model.name}`}
-                          title={t(
-                            task?.state === "error"
-                              ? "Retry download"
-                              : "Download model",
+                        <>
+                          {localTags.length > 0 && (
+                            <span className="installed-label">
+                              {t("Installed")}
+                            </span>
                           )}
-                          disabled={!connected || needsDetails}
-                          onClick={() => {
-                            if (!selectedTag && model.sizes.length > 1) {
-                              setChoosingModelVariant({
-                                modelName: model.name,
-                                parameterSize: null,
-                              });
-                              return;
+                          <button
+                            type="button"
+                            aria-haspopup={
+                              versions.length > 1 ? "dialog" : undefined
                             }
-                            if (
-                              selectedParameterSize &&
-                              variantsForParameter(
-                                variants,
-                                selectedParameterSize,
-                              ).length > 1
-                            ) {
-                              setChoosingModelVariant({
-                                modelName: model.name,
-                                parameterSize: selectedParameterSize,
-                              });
-                              return;
-                            }
-                            startDownload(targetModel);
-                          }}
-                        >
-                          <ArrowDownToLine size={17} />
-                        </button>
+                            className="icon-button"
+                            aria-label={`${t("Download")} ${model.name}`}
+                            title={t(
+                              task?.state === "error"
+                                ? "Retry download"
+                                : "Download model",
+                            )}
+                            disabled={!connected || needsDetails}
+                            onClick={() => {
+                              if (versions.length > 1)
+                                setPicker({ modelName: model.name, versions });
+                              else startDownload(targetModel);
+                            }}
+                          >
+                            <ArrowDownToLine size={17} />
+                          </button>
+                        </>
                       )}
                     </td>
                   </tr>
@@ -822,6 +640,20 @@ export default function WorkspaceViews({
               })}
           </tbody>
         </table>
+        {picker && (
+          <ModelVersionDialog
+            modelName={picker.modelName}
+            versions={picker.versions}
+            installed={installedTags(picker.modelName, models)}
+            locale={locale}
+            connected={connected}
+            onCancel={() => setPicker(null)}
+            onDownload={(tag) => {
+              setPicker(null);
+              startDownload(`${picker.modelName}:${tag}`);
+            }}
+          />
+        )}
         {catalog.state === "loading" && (
           <div className="empty-state">
             <CircleDashed size={26} />
@@ -954,7 +786,7 @@ export default function WorkspaceViews({
                     <button
                       type="button"
                       aria-label={`${t("Cancel download")} ${task.model}`}
-                      onClick={() => cancelModelDownload(task.model)}
+                      onClick={() => cancelDownload(task.model)}
                     >
                       <X size={15} />
                       {t("Cancel download")}
@@ -975,7 +807,7 @@ export default function WorkspaceViews({
                     <button
                       type="button"
                       aria-label={`${t("Cancel download")} ${task.model}`}
-                      onClick={() => cancelModelDownload(task.model)}
+                      onClick={() => cancelDownload(task.model)}
                     >
                       <X size={15} />
                       {t("Cancel download")}

@@ -23,6 +23,14 @@ vi.mock("./catalogCache", () => ({
   readModelDetails: vi.fn().mockResolvedValue(null),
   writeModelDetails: vi.fn().mockResolvedValue(undefined),
 }));
+// jsdom does not yet implement the modal dialog methods.
+HTMLDialogElement.prototype.showModal ??= function () {
+  this.open = true;
+};
+HTMLDialogElement.prototype.close ??= function () {
+  this.open = false;
+};
+
 const ollamaModel = (name: string) => ({
   name,
   size: null,
@@ -1335,67 +1343,194 @@ describe("desktop workspace", () => {
     expect(screen.getByText("completed")).toBeTruthy();
   });
 
-  it("offers parameter choices from the download action and pulls the selected tag", async () => {
-    vi.mocked(invoke).mockImplementation((command) =>
-      Promise.resolve(
-        command === "ollama_connection"
-          ? "0.1.0"
-          : command === "ollama_catalog"
-            ? {
-                models: [
-                  {
-                    name: "qwen3",
-                    description: "Reasoning model.",
-                    capabilities: ["thinking"],
-                    downloads: "25.8M",
-                    sizes: ["4b", "8b"],
-                    downloadSize: "5.2GB",
-                    variants: [
-                      { tag: "4b", downloadSize: "1GB - 2GB" },
-                      { tag: "8b", downloadSize: "5GB - 6GB" },
-                      { tag: "latest", downloadSize: "1GB - 2GB" },
-                    ],
-                  },
-                ],
-                page: 1,
-                hasMore: false,
-              }
-            : [],
-      ),
-    );
+  it("lists every version without parameter hints and downloads only the confirmed tag", async () => {
+    const observers = stubIntersectionObservers();
+    vi.mocked(invoke).mockImplementation(async (command, args) => {
+      if (command === "ollama_connection") return "0.1.0";
+      if (command === "ollama_catalog")
+        return {
+          models: [
+            {
+              name: "qwen4",
+              description: "Local model",
+              capabilities: [],
+              downloads: null,
+              sizes: [],
+              variants: [],
+            },
+          ],
+          page: 1,
+          hasMore: false,
+        };
+      if (command === "ollama_catalog_model")
+        return {
+          variants: [
+            { tag: "35b-a3b-nvfp4", downloadSize: "36GB" },
+            { tag: "latest", downloadSize: "37GB" },
+            { tag: "35b-a3b-bf16", downloadSize: "114GB" },
+            { tag: "custom", downloadSize: null },
+          ],
+        };
+      if (command === "ollama_catalog_quantization") {
+        if ((args as { tag: string }).tag === "latest") return "Q4_K_M";
+        throw new Error("unavailable");
+      }
+      return [];
+    });
     render(<App />);
     fireEvent.click(
       screen.getByRole("button", { name: "Navigate to Discover" }),
     );
-
-    const download = await screen.findByRole("button", {
-      name: "Download qwen3",
-    });
-    expect(screen.queryByRole("combobox", { name: /qwen3/ })).toBeNull();
-    expect(
-      screen.queryByRole("button", { name: "4b · 2.5GB - 3GB" }),
-    ).toBeNull();
+    await intersect(
+      observers,
+      await screen.findByRole("row", { name: /qwen4/ }),
+    );
+    await screen.findByText("36GB - 114GB");
+    const download = screen.getByRole("button", { name: "Download qwen4" });
+    expect(invoke).not.toHaveBeenCalledWith(
+      "ollama_catalog_quantization",
+      expect.anything(),
+    );
     fireEvent.click(download);
-    const variantChoice = await screen.findByRole("button", {
-      name: "4b · 1GB - 2GB",
-    });
-    fireEvent.click(variantChoice);
+    const dialog = within(await screen.findByRole("dialog", { name: /qwen4/ }));
+    expect(dialog.getAllByRole("radio")).toHaveLength(4);
     expect(
-      screen
-        .getByRole("row", { name: /qwen3/ })
-        .querySelector(".directory-size")?.textContent,
-    ).toBe("1GB - 6GB");
+      await dialog.findByRole("radio", {
+        name: /latest.*Default.*Q4_K_M.*37GB/,
+      }),
+    ).toBeTruthy();
+    expect(
+      dialog.getByRole("radio", { name: /35b-a3b-bf16.*BF16.*114GB/ }),
+    ).toBeTruthy();
+    expect(
+      await dialog.findByRole("radio", {
+        name: /custom.*Not provided.*Size unavailable/,
+      }),
+    ).toBeTruthy();
+    fireEvent.click(
+      dialog.getByRole("radio", { name: /35b-a3b-nvfp4.*NVFP4.*36GB/ }),
+    );
+    expect(invoke).not.toHaveBeenCalledWith(
+      "ollama_pull_model",
+      expect.anything(),
+    );
+    fireEvent.click(dialog.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(invoke).not.toHaveBeenCalledWith(
+      "ollama_pull_model",
+      expect.anything(),
+    );
 
+    fireEvent.click(download);
+    const reopened = within(screen.getByRole("dialog"));
+    fireEvent.click(reopened.getByRole("radio", { name: /35b-a3b-nvfp4/ }));
+    fireEvent.click(reopened.getByRole("button", { name: /Confirm download/ }));
+    expect(screen.queryByRole("dialog")).toBeNull();
     await waitFor(() =>
       expect(
         vi
           .mocked(invoke)
-          .mock.calls.some(
-            ([name, args]) =>
-              name === "ollama_pull_model" &&
-              (args as { modelName?: string }).modelName === "qwen3:4b",
-          ),
-      ).toBe(true),
+          .mock.calls.filter(([cmd]) => cmd === "ollama_pull_model"),
+      ).toEqual([["ollama_pull_model", { modelName: "qwen4:35b-a3b-nvfp4" }]]),
+    );
+  });
+
+  it("keeps parameter choices when the catalog only resolves the latest tag", async () => {
+    vi.mocked(invoke).mockImplementation(async (command) => {
+      if (command === "ollama_connection") return "0.1.0";
+      if (command === "ollama_catalog")
+        return {
+          models: [
+            {
+              name: "partial",
+              description: "Partial tag metadata",
+              capabilities: [],
+              downloads: null,
+              sizes: ["4b", "8b"],
+              variants: [{ tag: "latest", downloadSize: "4GB" }],
+            },
+          ],
+          page: 1,
+          hasMore: false,
+        };
+      return [];
+    });
+    render(<App />);
+    fireEvent.click(
+      screen.getByRole("button", { name: "Navigate to Discover" }),
+    );
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Download partial" }),
+    );
+    const dialog = within(await screen.findByRole("dialog"));
+    expect(
+      dialog.getByRole("radio", {
+        name: /latest.*Default.*4GB/,
+        checked: true,
+      }),
+    ).toBeTruthy();
+    expect(
+      dialog.getByRole("radio", { name: /4b.*Size unavailable/ }),
+    ).toBeTruthy();
+    expect(
+      dialog.getByRole("radio", { name: /8b.*Size unavailable/ }),
+    ).toBeTruthy();
+    expect(invoke).not.toHaveBeenCalledWith(
+      "ollama_pull_model",
+      expect.anything(),
+    );
+    fireEvent.click(dialog.getByRole("button", { name: /Confirm download/ }));
+    await waitFor(() =>
+      expect(invoke).toHaveBeenCalledWith("ollama_pull_model", {
+        modelName: "partial:latest",
+      }),
+    );
+  });
+
+  it("keeps other versions available when the default is installed", async () => {
+    vi.mocked(invoke).mockImplementation(async (command) => {
+      if (command === "ollama_connection") return "0.1.0";
+      if (command === "ollama_models") return [ollamaModel("sample:latest")];
+      if (command === "ollama_catalog")
+        return {
+          models: [
+            {
+              name: "sample",
+              description: "Local model",
+              capabilities: [],
+              downloads: null,
+              sizes: ["4b", "8b"],
+              variants: [
+                { tag: "latest", downloadSize: "2GB" },
+                { tag: "4b", downloadSize: "1GB - 2GB" },
+                { tag: "8b", downloadSize: "5GB - 6GB" },
+              ],
+            },
+          ],
+          page: 1,
+          hasMore: false,
+        };
+      return [];
+    });
+    render(<App />);
+    fireEvent.click(
+      screen.getByRole("button", { name: "Navigate to Discover" }),
+    );
+    await screen.findByText("Installed");
+    fireEvent.click(screen.getByRole("button", { name: "Download sample" }));
+    const dialog = within(await screen.findByRole("dialog"));
+    expect(
+      dialog
+        .getByRole("radio", { name: /latest.*Default.*Installed/ })
+        .hasAttribute("disabled"),
+    ).toBe(true);
+    expect(dialog.getByRole("radio", { name: /8b.*5GB - 6GB/ })).toBeTruthy();
+    fireEvent.click(dialog.getByRole("radio", { name: /4b.*1GB - 2GB/ }));
+    fireEvent.click(dialog.getByRole("button", { name: /Confirm download/ }));
+    await waitFor(() =>
+      expect(invoke).toHaveBeenCalledWith("ollama_pull_model", {
+        modelName: "sample:4b",
+      }),
     );
   });
 
@@ -1492,12 +1627,12 @@ describe("desktop workspace", () => {
       screen.getByRole("button", { name: "Download autotrust-jev" }),
     );
     expect(
-      await screen.findByRole("button", { name: "9b · 11GB" }),
+      await screen.findByRole("radio", { name: /9b .*11GB/ }),
     ).toBeTruthy();
-    expect(screen.getByRole("button", { name: "35b · 26GB" })).toBeTruthy();
+    expect(screen.getByRole("radio", { name: /35b .*26GB/ })).toBeTruthy();
   });
 
-  it("offers exact quantization tags and sizes after choosing a parameter size", async () => {
+  it("offers all parameter sizes and quantizations together and preserves exact tag case", async () => {
     vi.mocked(invoke).mockImplementation((command) =>
       Promise.resolve(
         command === "ollama_connection"
@@ -1536,50 +1671,30 @@ describe("desktop workspace", () => {
     fireEvent.click(
       await screen.findByRole("button", { name: "Download tev1" }),
     );
+    const dialog = within(await screen.findByRole("dialog"));
+    expect(dialog.getAllByRole("radio")).toHaveLength(6);
+    expect(
+      dialog.getByRole("radio", { name: /0.8b-q8_0.*Q8_0.*834MB/ }),
+    ).toBeTruthy();
+    expect(
+      dialog.getByRole("radio", { name: /4b-bf16.*BF16.*8.7GB/ }),
+    ).toBeTruthy();
     fireEvent.click(
-      await screen.findByRole("button", { name: "4b · 4.4GB - 4.6GB" }),
+      dialog.getByRole("radio", { name: /4b-q4_K_M.*Q4_K_M.*2.8GB/ }),
     );
-
-    expect(
-      await screen.findByRole("button", {
-        name: /tev1:4b-q4_K_M.*2.8GB.*Recommended/,
-      }),
-    ).toBeTruthy();
-    expect(
-      screen.getByRole("row", { name: /tev1/ }).querySelector(".directory-size")
-        ?.textContent,
-    ).toBe("834MB - 4.6GB");
-    expect(
-      screen.getByRole("button", { name: /tev1:4b-q8_0.*4.6GB/ }),
-    ).toBeTruthy();
-    expect(
-      screen.getByRole("button", { name: /tev1:4b-bf16.*8.7GB/ }),
-    ).toBeTruthy();
-    expect(
-      vi
-        .mocked(invoke)
-        .mock.calls.some(([command]) => command === "ollama_pull_model"),
-    ).toBe(false);
-
-    fireEvent.click(
-      screen.getByRole("button", {
-        name: /tev1:4b-q4_K_M.*2.8GB.*Recommended/,
-      }),
+    expect(invoke).not.toHaveBeenCalledWith(
+      "ollama_pull_model",
+      expect.anything(),
     );
+    fireEvent.click(dialog.getByRole("button", { name: /Confirm download/ }));
     await waitFor(() =>
-      expect(
-        vi
-          .mocked(invoke)
-          .mock.calls.some(
-            ([command, args]) =>
-              command === "ollama_pull_model" &&
-              (args as { modelName?: string }).modelName === "tev1:4b-q4_K_M",
-          ),
-      ).toBe(true),
+      expect(invoke).toHaveBeenCalledWith("ollama_pull_model", {
+        modelName: "tev1:4b-q4_K_M",
+      }),
     );
   });
 
-  it("recommends the default available quantization when Q4_K_M is unavailable", async () => {
+  it("does not invent a default for a single parameter with multiple versions and no latest tag", async () => {
     vi.mocked(invoke).mockImplementation((command) =>
       Promise.resolve(
         command === "ollama_connection"
@@ -1613,18 +1728,23 @@ describe("desktop workspace", () => {
       await screen.findByRole("button", { name: "Download sample-model" }),
     );
 
-    const recommended = await screen.findByRole("button", {
-      name: /sample-model:4b-q5_K_M.*3.1GB.*Recommended/,
-    });
-    expect(recommended.classList.contains("recommended")).toBe(true);
+    const dialog = within(await screen.findByRole("dialog"));
+    expect(dialog.queryByText("Default")).toBeNull();
     expect(
-      screen.getByRole("button", { name: /sample-model:4b-q8_0.*4.6GB/ }),
+      dialog.getByRole("radio", { name: /4b-q5_K_M.*Q5_K_M.*3.1GB/ }),
     ).toBeTruthy();
     expect(
-      vi
-        .mocked(invoke)
-        .mock.calls.some(([command]) => command === "ollama_pull_model"),
-    ).toBe(false);
+      dialog.getByRole("radio", { name: /4b-q8_0.*Q8_0.*4.6GB/ }),
+    ).toBeTruthy();
+    expect(
+      dialog
+        .getByRole("button", { name: /Confirm download/ })
+        .hasAttribute("disabled"),
+    ).toBe(true);
+    expect(invoke).not.toHaveBeenCalledWith(
+      "ollama_pull_model",
+      expect.anything(),
+    );
   });
 
   it("shows download progress only on the model being pulled", async () => {
@@ -1902,7 +2022,8 @@ describe("desktop workspace", () => {
     fireEvent.click(
       await screen.findByRole("button", { name: "Download size-choice-model" }),
     );
-    fireEvent.click(await screen.findByRole("button", { name: "1b · 1GB" }));
+    fireEvent.click(await screen.findByRole("radio", { name: /1b.*1GB/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Confirm download/ }));
     fireEvent.click(
       await screen.findByRole("button", {
         name: "Cancel download size-choice-model",
@@ -1912,10 +2033,8 @@ describe("desktop workspace", () => {
     fireEvent.click(
       await screen.findByRole("button", { name: "Download size-choice-model" }),
     );
-    expect(
-      await screen.findByRole("button", { name: "1b · 1GB" }),
-    ).toBeTruthy();
-    expect(screen.getByRole("button", { name: "5b · 5GB" })).toBeTruthy();
+    expect(await screen.findByRole("radio", { name: /1b.*1GB/ })).toBeTruthy();
+    expect(screen.getByRole("radio", { name: /5b.*5GB/ })).toBeTruthy();
   });
 
   it("renders streamed Ollama pull progress in Downloads", async () => {

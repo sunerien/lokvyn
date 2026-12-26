@@ -142,6 +142,33 @@ fn valid_catalog_model_name(model_name: &str) -> bool {
             .all(|character| character.is_ascii_alphanumeric() || "._-".contains(character))
 }
 
+fn valid_variant_tag(tag: &str) -> bool {
+    tag.len() <= 128
+        && tag.bytes().any(|b| b.is_ascii_alphanumeric())
+        && tag
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+}
+
+fn parse_model_quantization(html: &str) -> Option<String> {
+    let document = Html::parse_document(html);
+    let rows = selector("div.group.px-4.py-3").ok()?;
+    let layer = selector("a[href*='/blobs/']").ok()?;
+    let spans = selector("span").ok()?;
+    // Multimodal tags can have a separate projector with a different precision.
+    let model = document
+        .select(&rows)
+        .find(|row| row.select(&layer).any(|link| element_text(link) == "model"))?;
+    let mut fields = model.select(&spans);
+    let key = fields.find(|field| element_text(*field) == "quantization")?;
+    let value = fields.next()?;
+    if key.parent() != value.parent() {
+        return None;
+    }
+    let precision = element_text(value);
+    (precision.len() <= 32 && valid_variant_tag(&precision)).then_some(precision)
+}
+
 fn parse_model_variants(html: &str, model_name: &str) -> Vec<ModelVariant> {
     if !valid_catalog_model_name(model_name) {
         return Vec::new();
@@ -167,13 +194,7 @@ fn parse_model_variants(html: &str, model_name: &str) -> Vec<ModelVariant> {
             .next()
             .and_then(|link| link.value().attr("href"))
             .and_then(|href| href.strip_prefix(&href_prefix))
-            .filter(|tag| {
-                !tag.is_empty()
-                    && tag.len() <= 128
-                    && tag.chars().all(|character| {
-                        character.is_ascii_alphanumeric() || "._-".contains(character)
-                    })
-            })
+            .filter(|tag| valid_variant_tag(tag))
         else {
             continue;
         };
@@ -711,20 +732,10 @@ async fn ollama_catalog_model(model_name: String) -> Result<serde_json::Value, S
     if !valid_catalog_model_name(&model_name) {
         return Err("unavailable".into());
     }
-    let client = reqwest::Client::builder()
-        .https_only(true)
-        .redirect(reqwest::redirect::Policy::none())
-        .connect_timeout(Duration::from_secs(4))
-        .timeout(Duration::from_secs(8))
-        .build()
-        .map_err(|_| "unavailable")?;
-    let _permit = CATALOG_DETAIL_LIMITER
-        .acquire()
+    let html = fetch_library_page(&format!("{model_name}/tags"))
         .await
-        .map_err(|_| "unavailable")?;
-    let variants = fetch_model_variants(&client, &model_name)
-        .await
-        .ok_or_else(|| "unavailable".to_owned())?;
+        .ok_or("unavailable")?;
+    let variants = parse_model_variants(&html, &model_name);
     Ok(serde_json::json!({
         "variants": variants.iter().map(|variant| serde_json::json!({
             "tag": variant.tag,
@@ -734,17 +745,26 @@ async fn ollama_catalog_model(model_name: String) -> Result<serde_json::Value, S
     }))
 }
 
-async fn fetch_model_variants(
-    client: &reqwest::Client,
-    model_name: &str,
-) -> Option<Vec<ModelVariant>> {
-    let url = format!("https://ollama.com/library/{model_name}/tags");
-    let mut response = client
-        .get(url)
+#[tauri::command]
+async fn ollama_catalog_quantization(model_name: String, tag: String) -> Option<String> {
+    if !valid_catalog_model_name(&model_name) || !valid_variant_tag(&tag) {
+        return None;
+    }
+    let html = fetch_library_page(&format!("{model_name}:{tag}")).await?;
+    parse_model_quantization(&html)
+}
+
+async fn fetch_library_page(path: &str) -> Option<String> {
+    let _permit = CATALOG_DETAIL_LIMITER.acquire().await.ok()?;
+    let client = reqwest::Client::builder()
+        .https_only(true)
+        .redirect(reqwest::redirect::Policy::none())
+        .connect_timeout(Duration::from_secs(4))
         .timeout(Duration::from_secs(8))
-        .send()
-        .await
+        .build()
         .ok()?;
+    let url = format!("https://ollama.com/library/{path}");
+    let mut response = client.get(url).send().await.ok()?;
     if !response.status().is_success()
         || response
             .content_length()
@@ -759,8 +779,7 @@ async fn fetch_model_variants(
         }
         html.extend_from_slice(&chunk);
     }
-    let html = std::str::from_utf8(&html).ok()?;
-    Some(parse_model_variants(html, model_name))
+    String::from_utf8(html).ok()
 }
 
 fn safe_pull_error(message: &str) -> String {
@@ -1077,6 +1096,36 @@ mod tests {
                 "variants": [],
             })
         );
+    }
+
+    #[test]
+    fn reads_quantization_only_from_the_model_layer() {
+        let projector = r#"<div class="group px-4 py-3">
+            <a href="/library/sample:latest/blobs/000">projector</a>
+            <div><span>quantization</span><span>BF16</span></div>
+        </div>"#;
+        let model = r#"<div class="group px-4 py-3">
+            <a href="/library/sample:latest/blobs/111"> model </a>
+            <div><span>parameters</span><span>8B</span></div>
+            <div><span>quantization</span><span>Q4_K_M</span></div>
+        </div>"#;
+        assert_eq!(parse_model_quantization(projector), None);
+        assert_eq!(
+            parse_model_quantization(&format!("{projector}{model}")).as_deref(),
+            Some("Q4_K_M")
+        );
+        assert_eq!(
+            parse_model_quantization(&model.replace("Q4_K_M", "bad data!")),
+            None
+        );
+    }
+
+    #[test]
+    fn checks_variant_tags_before_requesting_metadata() {
+        assert!(valid_variant_tag("35b-a3b-q4_K_M"));
+        for tag in ["", "..", "/other", "tag?x=1", "a:b", &"a".repeat(129)] {
+            assert!(!valid_variant_tag(tag));
+        }
     }
 
     #[test]
@@ -1701,6 +1750,7 @@ fn main() {
             ollama_models,
             ollama_catalog,
             ollama_catalog_model,
+            ollama_catalog_quantization,
             ollama_pull_model,
             ollama_cancel_pull,
             ollama_model_details,
