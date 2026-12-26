@@ -17,7 +17,7 @@ export type CachedCatalogPage = {
 
 export type CachedModelDetails = {
   value: {
-    variants?: { tag: string; downloadSize: string | null }[];
+    variants?: CatalogModel["variants"];
     downloadSize?: string | null;
   };
   savedAt: number;
@@ -181,6 +181,8 @@ function isDetailsValue(value: unknown): value is CachedModelDetails["value"] {
             typeof variant === "object" &&
             variant !== null &&
             typeof variant.tag === "string" &&
+            (variant.context == null || typeof variant.context === "string") &&
+            (variant.input == null || typeof variant.input === "string") &&
             (variant.downloadSize === null ||
               typeof variant.downloadSize === "string"),
         )))

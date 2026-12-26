@@ -1343,6 +1343,175 @@ describe("desktop workspace", () => {
     expect(screen.getByText("completed")).toBeTruthy();
   });
 
+  it("opens catalog details on demand, keeps version selection and restores the list", async () => {
+    vi.mocked(invoke).mockImplementation(async (command) => {
+      if (command === "ollama_connection") return "0.1.0";
+      if (command === "ollama_catalog")
+        return {
+          models: [
+            {
+              name: "sample",
+              description: "A local model",
+              capabilities: ["tools"],
+              downloads: "30K",
+              sizes: [],
+              variants: [],
+            },
+          ],
+          page: 1,
+          hasMore: false,
+        };
+      if (command === "ollama_catalog_model")
+        return {
+          variants: [
+            { tag: "8b", downloadSize: "5GB" },
+            {
+              tag: "latest",
+              downloadSize: "3GB",
+              context: "64K",
+              input: "Text, Image",
+            },
+          ],
+        };
+      if (command === "ollama_catalog_overview")
+        return {
+          architecture: "samplearch",
+          parameters: "4.2B",
+          quantization: "Q4_K_M",
+          license: "Apache License Version 2.0",
+          readme: [{ kind: "paragraph", text: "Detailed description." }],
+        };
+      return [];
+    });
+    render(<App />);
+    fireEvent.click(
+      screen.getByRole("button", { name: "Navigate to Discover" }),
+    );
+    const name = await screen.findByRole("button", { name: "sample" });
+    const workspace = name.closest(".workspace-content")!;
+    workspace.scrollTop = 300;
+    expect(invoke).not.toHaveBeenCalledWith(
+      "ollama_catalog_overview",
+      expect.anything(),
+    );
+    fireEvent.click(name);
+    expect(await screen.findByText("Detailed description.")).toBeTruthy();
+    expect(invoke).toHaveBeenCalledWith("ollama_catalog_overview", {
+      modelName: "sample",
+      tag: "latest",
+    });
+    expect(screen.getByRole("heading", { name: "sample" })).toBeTruthy();
+    expect(workspace.scrollTop).toBe(0);
+    for (const value of [
+      "samplearch",
+      "4.2B",
+      "Q4_K_M",
+      "64K",
+      "Text, Image",
+      "Apache License Version 2.0",
+    ])
+      expect(screen.getByText(value)).toBeTruthy();
+    expect(invoke).not.toHaveBeenCalledWith(
+      "ollama_pull_model",
+      expect.anything(),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Download sample" }));
+    const dialog = within(await screen.findByRole("dialog"));
+    expect(dialog.getAllByRole("radio")).toHaveLength(2);
+    fireEvent.click(dialog.getByRole("button", { name: "Cancel" }));
+    fireEvent.click(screen.getByRole("button", { name: "Back to models" }));
+    expect(workspace.scrollTop).toBe(300);
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: "sample" }),
+    );
+    expect(screen.getByText("3GB - 5GB")).toBeTruthy();
+  });
+
+  it("localizes catalog details without labelling the first tag as default", async () => {
+    localStorage.setItem("lokvyn.locale", "zh-CN");
+    vi.mocked(invoke).mockImplementation(async (command) => {
+      if (command === "ollama_connection") return "0.1.0";
+      if (command === "ollama_catalog")
+        return {
+          page: 1,
+          hasMore: false,
+          models: [
+            {
+              name: "sample",
+              description: "Sample",
+              downloads: null,
+              capabilities: ["vision"],
+              sizes: [],
+              variants: [
+                { tag: "4b", downloadSize: "3GB", input: "Text, Image" },
+              ],
+            },
+          ],
+        };
+      if (command === "ollama_catalog_overview") return { readme: [] };
+      return [];
+    });
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: "导航到发现模型" }));
+    fireEvent.click(await screen.findByRole("button", { name: "sample" }));
+    expect(await screen.findByText("暂无模型详情")).toBeTruthy();
+    expect(screen.getByText("文本、图像")).toBeTruthy();
+    expect(screen.queryByText("默认版本")).toBeNull();
+    expect(invoke).toHaveBeenCalledWith("ollama_catalog_overview", {
+      modelName: "sample",
+      tag: "4b",
+    });
+    fireEvent.click(screen.getByRole("button", { name: "导航到发现模型" }));
+    expect(await screen.findByRole("button", { name: "sample" })).toBeTruthy();
+  });
+
+  it("keeps cloud catalog details readable on failure and retries without local downloads", async () => {
+    let attempts = 0;
+    vi.mocked(invoke).mockImplementation(async (command) => {
+      if (command === "ollama_connection") return "0.1.0";
+      if (command === "ollama_catalog")
+        return {
+          models: [
+            {
+              name: "hosted",
+              description: "Remote model",
+              capabilities: [],
+              cloud: true,
+              downloads: null,
+              sizes: [],
+            },
+          ],
+          page: 1,
+          hasMore: false,
+        };
+      if (command === "ollama_catalog_overview") {
+        if (!attempts++) throw new Error("offline");
+        return { readme: [{ kind: "paragraph", text: "Cloud details." }] };
+      }
+      return [];
+    });
+    render(<App />);
+    fireEvent.click(
+      screen.getByRole("button", { name: "Navigate to Discover" }),
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "hosted" }));
+    const retry = await screen.findByRole("button", { name: "Retry details" });
+    expect(screen.getByText("Remote model")).toBeTruthy();
+    expect(
+      screen.queryByRole("button", { name: "Download hosted" }),
+    ).toBeNull();
+    fireEvent.click(retry);
+    expect(await screen.findByText("Cloud details.")).toBeTruthy();
+    expect(invoke).toHaveBeenCalledWith("ollama_catalog_overview", {
+      modelName: "hosted",
+      tag: null,
+    });
+    expect(invoke).not.toHaveBeenCalledWith(
+      "ollama_catalog_model",
+      expect.anything(),
+    );
+  });
+
   it("lists every version without parameter hints and downloads only the confirmed tag", async () => {
     const observers = stubIntersectionObservers();
     vi.mocked(invoke).mockImplementation(async (command, args) => {

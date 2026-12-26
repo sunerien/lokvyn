@@ -123,6 +123,8 @@ fn valid_single_download_size(value: &str) -> bool {
 
 #[derive(Debug, PartialEq)]
 struct ModelVariant {
+    context: Option<String>,
+    input: Option<String>,
     tag: String,
     download_size: Option<String>,
 }
@@ -135,7 +137,7 @@ fn default_download_size(variants: &[ModelVariant]) -> Option<String> {
 }
 
 fn valid_catalog_model_name(model_name: &str) -> bool {
-    !model_name.is_empty()
+    model_name.bytes().any(|b| b.is_ascii_alphanumeric())
         && model_name.len() <= 120
         && model_name
             .chars()
@@ -150,23 +152,88 @@ fn valid_variant_tag(tag: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
 }
 
-fn parse_model_quantization(html: &str) -> Option<String> {
-    let document = Html::parse_document(html);
+fn catalog_layer<'a>(document: &'a Html, name: &str) -> Option<scraper::ElementRef<'a>> {
     let rows = selector("div.group.px-4.py-3").ok()?;
     let layer = selector("a[href*='/blobs/']").ok()?;
-    let spans = selector("span").ok()?;
-    // Multimodal tags can have a separate projector with a different precision.
-    let model = document
+    document
         .select(&rows)
-        .find(|row| row.select(&layer).any(|link| element_text(link) == "model"))?;
+        .find(|row| row.select(&layer).any(|link| element_text(link) == name))
+}
+
+fn model_field(model: scraper::ElementRef<'_>, name: &str) -> Option<String> {
+    let spans = selector("span").ok()?;
     let mut fields = model.select(&spans);
-    let key = fields.find(|field| element_text(*field) == "quantization")?;
+    let key = fields.find(|field| element_text(*field) == name)?;
     let value = fields.next()?;
-    if key.parent() != value.parent() {
+    let text = element_text(value);
+    (key.parent() == value.parent() && !text.is_empty() && text.len() <= 64).then_some(text)
+}
+
+fn model_precision(model: scraper::ElementRef<'_>) -> Option<String> {
+    model_field(model, "quantization").filter(|text| text.len() <= 32 && valid_variant_tag(text))
+}
+
+fn parse_model_quantization(html: &str) -> Option<String> {
+    // Multimodal tags can have a separate projector with a different precision.
+    catalog_layer(&Html::parse_document(html), "model").and_then(model_precision)
+}
+
+fn parse_catalog_overview(html: &str) -> Option<serde_json::Value> {
+    let document = Html::parse_document(html);
+    let model = catalog_layer(&document, "model");
+    let license = catalog_layer(&document, "license")
+        .and_then(|row| row.child_elements().nth(1))
+        .map(element_text)
+        .and_then(|text| {
+            text.split([',', '©'])
+                .next()
+                .map(str::trim)
+                .map(str::to_owned)
+        })
+        .filter(|text| !text.is_empty() && text.len() <= 100);
+    let updated = document
+        .select(&selector("span[title$=' UTC']").ok()?)
+        .next()
+        .and_then(|span| span.attr("title"))
+        .filter(|value| value.len() <= 48);
+    // Only send bounded, plain text blocks from the public README to the webview.
+    let blocks = selector("#readme #display > :is(h1,h2,h3,h4,h5,h6,p,pre,blockquote), #readme #display > :is(ul,ol) > li").ok()?;
+    let readme: Vec<_> = document
+        .select(&blocks)
+        .filter_map(|block| {
+            let kind = match block.value().name() {
+                "li" => "item",
+                "pre" => "code",
+                "p" | "blockquote" => "paragraph",
+                _ => "heading",
+            };
+            let text = if kind == "code" {
+                block.text().collect::<String>().trim().to_owned()
+            } else {
+                element_text(block)
+            };
+            if text.is_empty() {
+                return None;
+            }
+            let mut excerpt: String = text.chars().take(2048).collect();
+            if excerpt.len() < text.len() {
+                excerpt.push('…');
+            }
+            Some(serde_json::json!({"kind": kind, "text": excerpt}))
+        })
+        .take(80)
+        .collect();
+    if readme.is_empty() && model.is_none() && license.is_none() && updated.is_none() {
         return None;
     }
-    let precision = element_text(value);
-    (precision.len() <= 32 && valid_variant_tag(&precision)).then_some(precision)
+    Some(serde_json::json!({
+        "architecture": model.and_then(|row| model_field(row, "arch")),
+        "parameters": model.and_then(|row| model_field(row, "parameters")),
+        "quantization": model.and_then(model_precision),
+        "license": license,
+        "updated": updated,
+        "readme": readme,
+    }))
 }
 
 fn parse_model_variants(html: &str, model_name: &str) -> Vec<ModelVariant> {
@@ -186,6 +253,7 @@ fn parse_model_variants(html: &str, model_name: &str) -> Vec<ModelVariant> {
         Ok(selector) => selector,
         Err(_) => return Vec::new(),
     };
+    let input_selector = Selector::parse(".grid > div.col-span-2").expect("valid input selector");
     let href_prefix = format!("/library/{model_name}:");
     let mut variants = Vec::new();
     for group in document.select(&group_selector) {
@@ -204,14 +272,23 @@ fn parse_model_variants(html: &str, model_name: &str) -> Vec<ModelVariant> {
         {
             continue;
         }
-        let download_size = group
-            .select(&size_selector)
+        let mut fields = group.select(&size_selector);
+        let download_size = fields
             .next()
             .map(element_text)
             .filter(|value| valid_download_size(value));
         variants.push(ModelVariant {
             tag: tag.to_owned(),
             download_size,
+            context: fields
+                .next()
+                .map(element_text)
+                .filter(|text| text.len() <= 16 && text.starts_with(|c: char| c.is_ascii_digit())),
+            input: group
+                .select(&input_selector)
+                .next()
+                .map(element_text)
+                .filter(|text| !text.is_empty() && text != "-" && text.len() <= 64),
         });
     }
     variants
@@ -740,9 +817,28 @@ async fn ollama_catalog_model(model_name: String) -> Result<serde_json::Value, S
         "variants": variants.iter().map(|variant| serde_json::json!({
             "tag": variant.tag,
             "downloadSize": variant.download_size,
+            "context": variant.context,
+            "input": variant.input,
         })).collect::<Vec<_>>(),
         "downloadSize": default_download_size(&variants),
     }))
+}
+
+#[tauri::command]
+async fn ollama_catalog_overview(
+    model_name: String,
+    tag: Option<String>,
+) -> Result<serde_json::Value, String> {
+    if !valid_catalog_model_name(&model_name) {
+        return Err("unavailable".into());
+    }
+    let path = match tag {
+        Some(tag) if valid_variant_tag(&tag) => format!("{model_name}:{tag}"),
+        Some(_) => return Err("unavailable".into()),
+        None => model_name,
+    };
+    let html = fetch_library_page(&path).await.ok_or("unavailable")?;
+    parse_catalog_overview(&html).ok_or_else(|| "unavailable".into())
 }
 
 #[tauri::command]
@@ -1099,6 +1195,42 @@ mod tests {
     }
 
     #[test]
+    fn reads_catalog_overview_from_public_text_and_model_layers_only() {
+        let html = r#"
+          <div class="group px-4 py-3">
+            <a href="/library/example:latest/blobs/123">model</a>
+            <div><span>arch</span><span>demo</span></div>
+            <div><span>parameters</span><span>4.2B</span></div>
+            <div><span>quantization</span><span>Q4_K_M</span></div>
+          </div>
+          <div class="group px-4 py-3">
+            <div><a href="/library/example:latest/blobs/234">license</a></div>
+            <div>Apache License Version 2.0, January 2004 http://example.test</div>
+          </div>
+          <div id="readme"><div id="display">
+            <p><img src="ignored"></p><h3>Features</h3>
+            <ul><li>Fast <strong>inference</strong></li></ul>
+            <script>ignored()</script><p>Use <a href="ignored">tools</a>.</p>
+          </div><p>Hidden editor</p></div>
+        "#;
+        let data = parse_catalog_overview(html).unwrap();
+        assert_eq!(data["architecture"], "demo");
+        assert_eq!(data["parameters"], "4.2B");
+        assert_eq!(data["quantization"], "Q4_K_M");
+        assert_eq!(data["license"], "Apache License Version 2.0");
+        assert_eq!(
+            data["readme"],
+            serde_json::json!([
+              {"kind":"heading","text":"Features"},
+              {"kind":"item","text":"Fast inference"},
+              {"kind":"paragraph","text":"Use tools."}
+            ])
+        );
+        assert!(parse_catalog_overview("<html>error</html>").is_none());
+        assert!(!valid_catalog_model_name(".."));
+    }
+
+    #[test]
     fn reads_quantization_only_from_the_model_layer() {
         let projector = r#"<div class="group px-4 py-3">
             <a href="/library/sample:latest/blobs/000">projector</a>
@@ -1187,6 +1319,7 @@ mod tests {
               <a href="/library/ripple-preview:latest">ripple-preview:latest</a>
               <div class="grid grid-cols-12 items-center">
                 <p class="col-span-2">39GB - 46GB</p>
+                <p class="col-span-2">64K</p><div class="col-span-2">Text, Image</div>
               </div>
             </div>
             <div class="group px-4 py-3">
@@ -1208,14 +1341,20 @@ mod tests {
             parse_model_variants(html, "ripple-preview"),
             vec![
                 ModelVariant {
+                    context: Some("64K".into()),
+                    input: Some("Text, Image".into()),
                     tag: "latest".into(),
                     download_size: Some("39GB - 46GB".into()),
                 },
                 ModelVariant {
+                    context: None,
+                    input: None,
                     tag: "65b".into(),
                     download_size: Some("39GB - 46GB".into()),
                 },
                 ModelVariant {
+                    context: None,
+                    input: None,
                     tag: "65b-q4_K_M".into(),
                     download_size: Some("39GB".into()),
                 },
@@ -1751,6 +1890,7 @@ fn main() {
             ollama_catalog,
             ollama_catalog_model,
             ollama_catalog_quantization,
+            ollama_catalog_overview,
             ollama_pull_model,
             ollama_cancel_pull,
             ollama_model_details,

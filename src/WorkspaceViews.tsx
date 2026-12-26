@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   ArrowDownToLine,
   ArrowUp,
@@ -16,6 +16,7 @@ import {
   X,
 } from "lucide-react";
 import { translate, type Locale } from "./i18n";
+import CatalogModelPage from "./CatalogModelPage";
 import ModelVersionDialog, { type ModelVersion } from "./ModelVersionDialog";
 import { Select, TextArea, TextInput } from "./FormControls";
 
@@ -162,6 +163,8 @@ function ModelSelector({
 
 export default function WorkspaceViews({
   view,
+  catalogSelection,
+  setCatalogSelection,
   models,
   chatModel,
   setChatModel,
@@ -188,6 +191,8 @@ export default function WorkspaceViews({
   cancelDownload,
 }: {
   view: View;
+  catalogSelection: CatalogModel | null;
+  setCatalogSelection: (model: CatalogModel | null) => void;
   models: string[];
   chatModel: string;
   setChatModel: (model: string) => void;
@@ -219,6 +224,7 @@ export default function WorkspaceViews({
     modelName: string;
     versions: ModelVersion[];
   } | null>(null);
+  const returnPosition = useRef<{ name: string; top: number } | null>(null);
   const catalogEndRef = useRef<HTMLDivElement>(null);
   const catalogRowsRef = useRef<HTMLTableSectionElement>(null);
   const loadCatalogModelDetailsRef = useRef(loadCatalogModelDetails);
@@ -235,10 +241,27 @@ export default function WorkspaceViews({
     loadCatalogModelDetailsRef.current = loadCatalogModelDetails;
   }, [loadCatalogModelDetails]);
 
+  useLayoutEffect(() => {
+    if (catalogSelection || !returnPosition.current) return;
+    const { name, top } = returnPosition.current;
+    returnPosition.current = null;
+    if (view !== "Discover") return;
+    const rows = catalogRowsRef.current;
+    const workspace = rows?.closest(".workspace-content");
+    const row = Array.from(rows?.rows ?? []).find(
+      (row) => row.dataset.catalogModel === name,
+    );
+    row
+      ?.querySelector<HTMLButtonElement>(".catalog-name")
+      ?.focus({ preventScroll: true });
+    if (workspace) workspace.scrollTop = top;
+  }, [catalogSelection, view]);
+
   useEffect(() => {
     if (!catalog.loadingMore) autoLoadPending.current = false;
     if (
       view !== "Discover" ||
+      catalogSelection ||
       catalog.state !== "loaded" ||
       !catalog.hasMore ||
       catalog.loadMoreError ||
@@ -260,6 +283,7 @@ export default function WorkspaceViews({
     observer.observe(catalogEndRef.current);
     return () => observer.disconnect();
   }, [
+    catalogSelection,
     catalog.hasMore,
     catalog.loadMoreError,
     catalog.loadingMore,
@@ -268,7 +292,11 @@ export default function WorkspaceViews({
   ]);
 
   useEffect(() => {
-    if (view !== "Discover" || typeof IntersectionObserver === "undefined")
+    if (
+      view !== "Discover" ||
+      catalogSelection ||
+      typeof IntersectionObserver === "undefined"
+    )
       return;
     const modelsByName = new Map(
       catalog.models.map((model) => [model.name, model]),
@@ -293,9 +321,294 @@ export default function WorkspaceViews({
     return () => {
       observer.disconnect();
     };
-  }, [catalog.models, view]);
+  }, [catalog.models, catalogSelection, view]);
+
+  function renderCatalogModel(model: CatalogModel, expanded = false) {
+    const detailState = catalogModelDetails[model.name];
+    const variants =
+      detailState?.state === "loaded"
+        ? detailState.value.variants
+        : model.variants;
+    const needsDetails =
+      !model.cloud && !variants?.length && detailState?.state !== "loaded";
+    const detailedModel = {
+      ...model,
+      variants,
+      downloadSize:
+        detailState?.state === "loaded"
+          ? detailState.value.downloadSize
+          : model.downloadSize,
+    };
+    const versions = downloadVersions(detailedModel);
+    const localTags = installedTags(model.name, models);
+    const allInstalled = versions.length
+      ? versions.every(({ tag }) => localTags.includes(tag))
+      : localTags.includes("latest");
+    const targetModel =
+      versions.length === 1 ? `${model.name}:${versions[0].tag}` : model.name;
+    const task = downloads.find(
+      (item) => !model.cloud && item.model.split(":")[0] === model.name,
+    );
+    const catalogSize = modelCatalogSize(detailedModel);
+    const progress = (
+      <>
+        {(task?.state === "queued" ||
+          task?.state === "downloading" ||
+          task?.state === "paused") && (
+          <div className={`download-model-progress ${task.state}`}>
+            <span className="download-model-state" role="status">
+              <CircleDashed
+                className={
+                  task.state === "downloading"
+                    ? "download-model-spinner"
+                    : undefined
+                }
+                size={13}
+                aria-hidden="true"
+              />
+              {t(
+                task.state === "queued"
+                  ? "Queued"
+                  : task.state === "paused"
+                    ? "Download paused"
+                    : "Downloading",
+              )}
+            </span>
+            {task.state === "downloading" && (
+              <div
+                className="download-model-progress-track"
+                role="progressbar"
+                aria-label={`${t("Downloading")} ${model.name}`}
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={
+                  task.total && task.completed !== null
+                    ? Math.round((task.completed / task.total) * 100)
+                    : undefined
+                }
+              >
+                <span
+                  className={task.total ? "" : "indeterminate"}
+                  style={{
+                    width:
+                      task.total && task.completed !== null
+                        ? `${Math.min(100, (task.completed / task.total) * 100)}%`
+                        : undefined,
+                  }}
+                />
+              </div>
+            )}
+          </div>
+        )}
+        {task?.state === "error" && (
+          <span
+            className="download-model-state failed"
+            role="status"
+            title={task.message}
+          >
+            {t("Download failed")}
+          </span>
+        )}
+      </>
+    );
+    const capabilities = (
+      <div className="capability-list">
+        {model.cloud && (
+          <span className="capability capability-cloud">{t("cloud")}</span>
+        )}
+        {model.capabilities.map((value) => (
+          <span className="capability" key={value}>
+            {t(value)}
+          </span>
+        ))}
+      </div>
+    );
+    const action = model.cloud ? (
+      <span
+        className="cloud-only-label"
+        title={t(
+          "Cloud-only models run remotely and cannot be downloaded locally.",
+        )}
+      >
+        {t("Cloud only")}
+      </span>
+    ) : allInstalled && !needsDetails ? (
+      <span className="installed-label">{t("Installed")}</span>
+    ) : task?.state === "downloading" ? (
+      <div className="directory-download-actions">
+        <button
+          className="icon-button"
+          type="button"
+          aria-label={`${t("Pause")} ${model.name}`}
+          title={t("Pause")}
+          onClick={() => pauseDownload(task.model)}
+        >
+          <Pause size={15} aria-hidden="true" />
+        </button>
+        <button
+          className="icon-button destructive"
+          type="button"
+          aria-label={`${t("Cancel download")} ${model.name}`}
+          title={t("Cancel download")}
+          onClick={() => cancelDownload(task.model)}
+        >
+          <X size={15} aria-hidden="true" />
+        </button>
+      </div>
+    ) : task?.state === "paused" ? (
+      <div className="directory-download-actions">
+        <button
+          className="icon-button"
+          type="button"
+          aria-label={`${t("Resume")} ${model.name}`}
+          title={t("Resume")}
+          disabled={!connected}
+          onClick={() => startDownload(task.model)}
+        >
+          <Play size={15} aria-hidden="true" />
+        </button>
+        <button
+          className="icon-button destructive"
+          type="button"
+          aria-label={`${t("Cancel download")} ${model.name}`}
+          title={t("Cancel download")}
+          onClick={() => cancelDownload(task.model)}
+        >
+          <X size={15} aria-hidden="true" />
+        </button>
+      </div>
+    ) : task?.state === "queued" ? (
+      <div className="directory-download-actions">
+        <button
+          className="icon-button destructive"
+          type="button"
+          aria-label={`${t("Cancel download")} ${model.name}`}
+          title={t("Cancel download")}
+          onClick={() => cancelDownload(task.model)}
+        >
+          <X size={15} aria-hidden="true" />
+        </button>
+      </div>
+    ) : (
+      <>
+        {localTags.length > 0 && (
+          <span className="installed-label">{t("Installed")}</span>
+        )}
+        <button
+          type="button"
+          aria-haspopup={versions.length > 1 ? "dialog" : undefined}
+          className={expanded ? "primary" : "icon-button"}
+          aria-label={`${t("Download")} ${model.name}`}
+          title={t(
+            task?.state === "error" ? "Retry download" : "Download model",
+          )}
+          disabled={!connected || needsDetails}
+          onClick={() => {
+            if (versions.length > 1)
+              setPicker({ modelName: model.name, versions });
+            else startDownload(targetModel);
+          }}
+        >
+          <ArrowDownToLine size={17} />
+          {expanded && t("Download")}
+        </button>
+      </>
+    );
+    if (expanded)
+      return (
+        <CatalogModelPage
+          model={detailedModel}
+          locale={locale}
+          versions={versions}
+          installed={localTags}
+          capabilities={capabilities}
+          action={action}
+          progress={progress}
+          versionsPending={needsDetails && detailState?.state !== "error"}
+          versionsFailed={needsDetails && detailState?.state === "error"}
+          retryVersions={() => loadCatalogModelDetails(model.name, true)}
+          onBack={() => setCatalogSelection(null)}
+        />
+      );
+    return (
+      <tr key={model.name} data-catalog-model={model.name}>
+        <th scope="row">
+          <div className="directory-model">
+            <div>
+              <button
+                type="button"
+                className="text-button catalog-name"
+                onClick={(event) => {
+                  returnPosition.current = {
+                    name: model.name,
+                    top:
+                      event.currentTarget.closest(".workspace-content")
+                        ?.scrollTop ?? 0,
+                  };
+                  setCatalogSelection(model);
+                  if (needsDetails) loadCatalogModelDetails(model.name);
+                }}
+              >
+                {model.name}
+              </button>
+              <p>{model.description}</p>
+              {model.sizes.length > 0 && (
+                <span className="model-size-hints">
+                  {model.sizes.join(" · ")}
+                </span>
+              )}
+              {progress}
+            </div>
+          </div>
+        </th>
+        <td className="directory-capability">{capabilities}</td>
+        <td className="directory-size">
+          {needsDetails && detailState?.state === "error" ? (
+            <span className="catalog-detail-error">
+              {t("Could not load model details")}{" "}
+              <button
+                type="button"
+                aria-label={`${t("Retry details")} ${model.name}`}
+                onClick={() => loadCatalogModelDetails(model.name, true)}
+              >
+                {t("Retry details")}
+              </button>
+            </span>
+          ) : needsDetails && detailState?.state === "loading" ? (
+            <span>{t("Loading...")}</span>
+          ) : (
+            catalogSize
+          )}
+        </td>
+        <td className="directory-downloads">{model.downloads ?? "-"}</td>
+        <td className="directory-action">{action}</td>
+      </tr>
+    );
+  }
 
   if (view === "Discover") {
+    const versionDialog = picker && (
+      <ModelVersionDialog
+        modelName={picker.modelName}
+        versions={picker.versions}
+        installed={installedTags(picker.modelName, models)}
+        locale={locale}
+        connected={connected}
+        onCancel={() => setPicker(null)}
+        onDownload={(tag) => {
+          setPicker(null);
+          startDownload(`${picker.modelName}:${tag}`);
+        }}
+      />
+    );
+    if (catalogSelection)
+      return (
+        <>
+          {renderCatalogModel(catalogSelection, true)}
+          {versionDialog}
+        </>
+      );
+
     return (
       <section className="discover-view">
         <div className="directory-heading">
@@ -385,275 +698,10 @@ export default function WorkspaceViews({
           </thead>
           <tbody ref={catalogRowsRef}>
             {catalog.state === "loaded" &&
-              catalog.models.map((model) => {
-                const detailState = catalogModelDetails[model.name];
-                const variants =
-                  detailState?.state === "loaded"
-                    ? detailState.value.variants
-                    : model.variants;
-                const needsDetails =
-                  !model.cloud &&
-                  !variants?.length &&
-                  detailState?.state !== "loaded";
-                const detailedModel = {
-                  ...model,
-                  variants,
-                  downloadSize:
-                    detailState?.state === "loaded"
-                      ? detailState.value.downloadSize
-                      : model.downloadSize,
-                };
-                const versions = downloadVersions(detailedModel);
-                const localTags = installedTags(model.name, models);
-                const allInstalled = versions.length
-                  ? versions.every(({ tag }) => localTags.includes(tag))
-                  : localTags.includes("latest");
-                const targetModel =
-                  versions.length === 1
-                    ? `${model.name}:${versions[0].tag}`
-                    : model.name;
-                const task = downloads.find(
-                  (item) =>
-                    !model.cloud && item.model.split(":")[0] === model.name,
-                );
-                const catalogSize = modelCatalogSize(detailedModel);
-                return (
-                  <tr key={model.name} data-catalog-model={model.name}>
-                    <th scope="row">
-                      <div className="directory-model">
-                        <div>
-                          <strong>{model.name}</strong>
-                          <p>{model.description}</p>
-                          {model.sizes.length > 0 && (
-                            <span className="model-size-hints">
-                              {model.sizes.join(" · ")}
-                            </span>
-                          )}
-                          {(task?.state === "queued" ||
-                            task?.state === "downloading" ||
-                            task?.state === "paused") && (
-                            <div
-                              className={`download-model-progress ${task.state}`}
-                            >
-                              <span
-                                className="download-model-state"
-                                role="status"
-                              >
-                                <CircleDashed
-                                  className={
-                                    task.state === "downloading"
-                                      ? "download-model-spinner"
-                                      : undefined
-                                  }
-                                  size={13}
-                                  aria-hidden="true"
-                                />
-                                {t(
-                                  task.state === "queued"
-                                    ? "Queued"
-                                    : task.state === "paused"
-                                      ? "Download paused"
-                                      : "Downloading",
-                                )}
-                              </span>
-                              {task.state === "downloading" && (
-                                <div
-                                  className="download-model-progress-track"
-                                  role="progressbar"
-                                  aria-label={`${t("Downloading")} ${model.name}`}
-                                  aria-valuemin={0}
-                                  aria-valuemax={100}
-                                  aria-valuenow={
-                                    task.total && task.completed !== null
-                                      ? Math.round(
-                                          (task.completed / task.total) * 100,
-                                        )
-                                      : undefined
-                                  }
-                                >
-                                  <span
-                                    className={
-                                      task.total ? "" : "indeterminate"
-                                    }
-                                    style={{
-                                      width:
-                                        task.total && task.completed !== null
-                                          ? `${Math.min(100, (task.completed / task.total) * 100)}%`
-                                          : undefined,
-                                    }}
-                                  />
-                                </div>
-                              )}
-                            </div>
-                          )}
-                          {task?.state === "error" && (
-                            <span
-                              className="download-model-state failed"
-                              role="status"
-                              title={task.message}
-                            >
-                              {t("Download failed")}
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                    </th>
-                    <td className="directory-capability">
-                      <div className="capability-list">
-                        {model.cloud && (
-                          <span className="capability capability-cloud">
-                            {t("cloud")}
-                          </span>
-                        )}
-                        {model.capabilities.map((value) => (
-                          <span className="capability" key={value}>
-                            {t(value)}
-                          </span>
-                        ))}
-                      </div>
-                    </td>
-                    <td className="directory-size">
-                      {needsDetails && detailState?.state === "error" ? (
-                        <span className="catalog-detail-error">
-                          {t("Could not load model details")}{" "}
-                          <button
-                            type="button"
-                            aria-label={`${t("Retry details")} ${model.name}`}
-                            onClick={() =>
-                              loadCatalogModelDetails(model.name, true)
-                            }
-                          >
-                            {t("Retry details")}
-                          </button>
-                        </span>
-                      ) : needsDetails && detailState?.state === "loading" ? (
-                        <span>{t("Loading...")}</span>
-                      ) : (
-                        catalogSize
-                      )}
-                    </td>
-                    <td className="directory-downloads">
-                      {model.downloads ?? "-"}
-                    </td>
-                    <td className="directory-action">
-                      {model.cloud ? (
-                        <span
-                          className="cloud-only-label"
-                          title={t(
-                            "Cloud-only models run remotely and cannot be downloaded locally.",
-                          )}
-                        >
-                          {t("Cloud only")}
-                        </span>
-                      ) : allInstalled && !needsDetails ? (
-                        <span className="installed-label">
-                          {t("Installed")}
-                        </span>
-                      ) : task?.state === "downloading" ? (
-                        <div className="directory-download-actions">
-                          <button
-                            className="icon-button"
-                            type="button"
-                            aria-label={`${t("Pause")} ${model.name}`}
-                            title={t("Pause")}
-                            onClick={() => pauseDownload(task.model)}
-                          >
-                            <Pause size={15} aria-hidden="true" />
-                          </button>
-                          <button
-                            className="icon-button destructive"
-                            type="button"
-                            aria-label={`${t("Cancel download")} ${model.name}`}
-                            title={t("Cancel download")}
-                            onClick={() => cancelDownload(task.model)}
-                          >
-                            <X size={15} aria-hidden="true" />
-                          </button>
-                        </div>
-                      ) : task?.state === "paused" ? (
-                        <div className="directory-download-actions">
-                          <button
-                            className="icon-button"
-                            type="button"
-                            aria-label={`${t("Resume")} ${model.name}`}
-                            title={t("Resume")}
-                            disabled={!connected}
-                            onClick={() => startDownload(task.model)}
-                          >
-                            <Play size={15} aria-hidden="true" />
-                          </button>
-                          <button
-                            className="icon-button destructive"
-                            type="button"
-                            aria-label={`${t("Cancel download")} ${model.name}`}
-                            title={t("Cancel download")}
-                            onClick={() => cancelDownload(task.model)}
-                          >
-                            <X size={15} aria-hidden="true" />
-                          </button>
-                        </div>
-                      ) : task?.state === "queued" ? (
-                        <div className="directory-download-actions">
-                          <button
-                            className="icon-button destructive"
-                            type="button"
-                            aria-label={`${t("Cancel download")} ${model.name}`}
-                            title={t("Cancel download")}
-                            onClick={() => cancelDownload(task.model)}
-                          >
-                            <X size={15} aria-hidden="true" />
-                          </button>
-                        </div>
-                      ) : (
-                        <>
-                          {localTags.length > 0 && (
-                            <span className="installed-label">
-                              {t("Installed")}
-                            </span>
-                          )}
-                          <button
-                            type="button"
-                            aria-haspopup={
-                              versions.length > 1 ? "dialog" : undefined
-                            }
-                            className="icon-button"
-                            aria-label={`${t("Download")} ${model.name}`}
-                            title={t(
-                              task?.state === "error"
-                                ? "Retry download"
-                                : "Download model",
-                            )}
-                            disabled={!connected || needsDetails}
-                            onClick={() => {
-                              if (versions.length > 1)
-                                setPicker({ modelName: model.name, versions });
-                              else startDownload(targetModel);
-                            }}
-                          >
-                            <ArrowDownToLine size={17} />
-                          </button>
-                        </>
-                      )}
-                    </td>
-                  </tr>
-                );
-              })}
+              catalog.models.map((model) => renderCatalogModel(model))}
           </tbody>
         </table>
-        {picker && (
-          <ModelVersionDialog
-            modelName={picker.modelName}
-            versions={picker.versions}
-            installed={installedTags(picker.modelName, models)}
-            locale={locale}
-            connected={connected}
-            onCancel={() => setPicker(null)}
-            onDownload={(tag) => {
-              setPicker(null);
-              startDownload(`${picker.modelName}:${tag}`);
-            }}
-          />
-        )}
+        {versionDialog}
         {catalog.state === "loading" && (
           <div className="empty-state">
             <CircleDashed size={26} />
