@@ -1055,6 +1055,63 @@ describe("desktop workspace", () => {
     expect(screen.getByText("refresh-fallback-model")).toBeTruthy();
   });
 
+  it.each(["live", "cached"])(
+    "loads sizes for %s catalog rows with empty variants",
+    async (source) => {
+      const observers = stubIntersectionObservers();
+      const model = {
+        name: "qwen3",
+        description: "A local model.",
+        capabilities: [],
+        downloads: null,
+        sizes: ["8b"],
+        downloadSize: null,
+        variants: [],
+      };
+      const page = { page: 1, models: [model], hasMore: false };
+      if (source === "cached") {
+        vi.mocked(readCatalogPages).mockResolvedValueOnce([
+          { ...page, savedAt: Date.now() },
+        ]);
+      }
+      let resolveDetails: ((value: unknown) => void) | undefined;
+      vi.mocked(invoke).mockImplementation((command) => {
+        if (command === "ollama_connection") return Promise.resolve("0.1.0");
+        if (command === "ollama_catalog" && source === "live")
+          return Promise.resolve(page);
+        if (command === "ollama_catalog_model")
+          return new Promise((resolve) => {
+            resolveDetails = resolve;
+          });
+        return Promise.resolve([]);
+      });
+      render(<App />);
+      fireEvent.click(
+        screen.getByRole("button", { name: "Navigate to Discover" }),
+      );
+      const row = await screen.findByRole("row", { name: /qwen3/ });
+      intersect(observers, row);
+      await waitFor(() =>
+        expect(invoke).toHaveBeenCalledWith("ollama_catalog_model", {
+          modelName: "qwen3",
+        }),
+      );
+      const download = within(row).getByRole("button", {
+        name: "Download qwen3",
+      });
+      expect(within(row).getByText("Loading...")).toBeTruthy();
+      expect(download.hasAttribute("disabled")).toBe(true);
+      await act(async () =>
+        resolveDetails?.({
+          variants: [{ tag: "8b", downloadSize: "5.2GB" }],
+          downloadSize: null,
+        }),
+      );
+      expect(within(row).getByText("5.2GB")).toBeTruthy();
+      expect(download.hasAttribute("disabled")).toBe(false);
+    },
+  );
+
   it("uses persisted model details without waiting for Ollama tags", async () => {
     const observers = stubIntersectionObservers();
     vi.mocked(readModelDetails).mockResolvedValueOnce({
@@ -1164,6 +1221,7 @@ describe("desktop workspace", () => {
               capabilities: [],
               downloads: null,
               sizes: ["1b"],
+              variants: [],
             },
           ],
           page: 1,
