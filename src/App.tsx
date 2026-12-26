@@ -43,7 +43,7 @@ type Connection =
   | { state: "unavailable" };
 type Models =
   | { state: "loading" }
-  | { state: "loaded"; models: OllamaModel[] }
+  | { state: "loaded"; models: OllamaModel[]; stale?: boolean }
   | { state: "error" };
 type OllamaModel = {
   digest?: string | null;
@@ -267,7 +267,13 @@ export default function App() {
         if (current()) setModels({ state: "loaded", models: inventory });
       },
       () => {
-        if (current()) setModels({ state: "error" });
+        if (!current()) return;
+        // A failed update check must not turn installed tags into fresh downloads.
+        setModels((previous) =>
+          previous.state === "loaded"
+            ? { ...previous, stale: true }
+            : { state: "error" },
+        );
       },
     );
   }, []);
@@ -1198,6 +1204,7 @@ export default function App() {
                 setCatalogSelection={setCatalogSelection}
                 view={view}
                 installedModels={models.state === "loaded" ? models.models : []}
+                inventoryStale={models.state === "loaded" && !!models.stale}
                 refreshInstalled={refreshInstalled}
                 chatModel={chatModel}
                 setChatModel={setChatModel}

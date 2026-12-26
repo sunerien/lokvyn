@@ -124,6 +124,9 @@ const chinese: Record<string, string> = {
   Update: "更新",
   "Update available": "有可用更新",
   "Check for updates": "检查更新",
+  "Could not refresh installed models. Update status unknown.":
+    "无法刷新已安装模型，暂时无法判断是否有更新。",
+  "Retry check": "重新检查",
   "Up to date": "已是最新版本",
   "Update status unknown": "无法判断是否有更新",
   "Confirm update": "确认更新",

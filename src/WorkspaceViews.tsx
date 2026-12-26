@@ -166,6 +166,7 @@ export default function WorkspaceViews({
   catalogSelection,
   setCatalogSelection,
   installedModels,
+  inventoryStale,
   refreshInstalled,
   chatModel,
   setChatModel,
@@ -197,6 +198,7 @@ export default function WorkspaceViews({
   catalogSelection: CatalogModel | null;
   setCatalogSelection: (model: CatalogModel | null) => void;
   installedModels: { name: string; digest?: string | null }[];
+  inventoryStale: boolean;
   refreshInstalled: () => Promise<void>;
   chatModel: string;
   setChatModel: (model: string) => void;
@@ -382,13 +384,13 @@ export default function WorkspaceViews({
         : model.variants;
     const needsDetails = !variants?.length && detailState?.state !== "loaded";
     const cloudVersions = variants?.filter(isCloud) ?? [];
-    const localVersions = variants?.filter((v) => !isCloud(v)) ?? [];
     const hasCloud = !!model.cloud || cloudVersions.length > 0;
-    const cloudOnly = hasCloud && !localVersions.length;
+    const cloudOnly = hasCloud && !variants?.some((v) => !isCloud(v));
     const detailedModel = {
       ...model,
       cloud: cloudOnly,
-      variants: localVersions,
+      // A cloud tag can already cover an advertised parameter size.
+      variants,
       downloadSize:
         detailState?.state === "loaded"
           ? detailState.value.downloadSize
@@ -410,7 +412,8 @@ export default function WorkspaceViews({
       )
         return null;
     }
-    const stale = detailState?.state === "loaded" && detailState.stale;
+    const stale =
+      inventoryStale || (detailState?.state === "loaded" && detailState.stale);
     const states = new Map(
       versions.map(
         (v) =>
@@ -650,6 +653,7 @@ export default function WorkspaceViews({
           cloudVersions={cloudVersions}
           preferredTag={preferred}
           states={states}
+          inventoryStale={inventoryStale}
           onCheck={async () => {
             await Promise.all([
               refreshInstalled(),

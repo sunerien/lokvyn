@@ -1276,7 +1276,7 @@ describe("desktop workspace", () => {
               cloud: true,
               description: "Hybrid",
               capabilities: [],
-              sizes: [],
+              sizes: ["4b", "671b"],
               downloads: null,
               variants: [],
             },
@@ -1287,7 +1287,7 @@ describe("desktop workspace", () => {
       if (command === "ollama_catalog_model")
         return {
           variants: [
-            { tag: "cloud", downloadSize: null },
+            { tag: "671b-cloud", cloud: true, downloadSize: null },
             { tag: "latest", downloadSize: "37GB", context: "128K" },
             { tag: "4b-q4_K_M", downloadSize: "3GB", context: "64K" },
           ],
@@ -1315,6 +1315,7 @@ describe("desktop workspace", () => {
     expect(screen.queryByText("35B")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Download mixed" }));
     const dialog = within(await screen.findByRole("dialog"));
+    expect(dialog.queryByRole("radio", { name: /671b/ })).toBeNull();
     expect(dialog.getAllByRole("radio")).toHaveLength(2);
     expect(
       (
@@ -1521,6 +1522,66 @@ describe("desktop workspace", () => {
       finish?.([{ ...ollamaModel("demo:latest"), digest: "b".repeat(64) }]),
     );
     expect(await screen.findByText("Up to date")).toBeTruthy();
+    expect(invoke).not.toHaveBeenCalledWith(
+      "ollama_pull_model",
+      expect.anything(),
+    );
+  });
+
+  it("keeps installed tags protected when an update check times out and allows retry", async () => {
+    let reads = 0;
+    vi.mocked(invoke).mockImplementation(async (command) => {
+      if (command === "ollama_connection") return "0.1.0";
+      if (command === "ollama_models") {
+        if (++reads === 2) throw new Error("timeout");
+        return [{ ...ollamaModel("demo:latest"), digest: "a".repeat(64) }];
+      }
+      if (command === "ollama_catalog")
+        return {
+          models: [
+            {
+              name: "demo",
+              description: "Demo",
+              downloads: null,
+              capabilities: [],
+              sizes: [],
+              variants: [
+                { tag: "latest", downloadSize: "3GB", digest: "aaaaaaaaaaaa" },
+              ],
+            },
+          ],
+          page: 1,
+          hasMore: false,
+        };
+      if (command === "ollama_catalog_overview") return { readme: [] };
+      if (command === "ollama_catalog_model")
+        return {
+          variants: [
+            { tag: "latest", downloadSize: "4GB", digest: "bbbbbbbbbbbb" },
+          ],
+        };
+      return [];
+    });
+    render(<App />);
+    fireEvent.click(
+      screen.getByRole("button", { name: "Navigate to Discover" }),
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "demo" }));
+    await screen.findByText("Up to date");
+    fireEvent.click(screen.getByRole("button", { name: "Check for updates" }));
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "Could not refresh installed models",
+    );
+    expect(screen.queryByRole("button", { name: "Download demo" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Update demo" })).toBeNull();
+    expect(screen.getAllByText("Installed").length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole("button", { name: "Retry check" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Update demo" }));
+    expect(reads).toBe(3);
+    expect(screen.queryByRole("alert")).toBeNull();
+    const dialog = within(await screen.findByRole("dialog"));
+    expect(dialog.getByText(/Updating replaces this local tag/)).toBeTruthy();
+    expect(dialog.getByRole("button", { name: /Confirm update/ })).toBeTruthy();
     expect(invoke).not.toHaveBeenCalledWith(
       "ollama_pull_model",
       expect.anything(),

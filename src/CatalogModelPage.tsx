@@ -187,6 +187,7 @@ export default function CatalogModelPage({
   cloudVersions,
   preferredTag,
   states,
+  inventoryStale,
   onCheck,
   installed,
   capabilities,
@@ -203,6 +204,7 @@ export default function CatalogModelPage({
   cloudVersions: ModelVersion[];
   preferredTag?: string;
   states: Map<string, "current" | "update" | "unknown">;
+  inventoryStale: boolean;
   onCheck: () => Promise<void>;
   installed: string[];
   capabilities: ReactNode;
@@ -231,6 +233,8 @@ export default function CatalogModelPage({
     cloudVersions[0];
   const remote = version ? isCloud(version) : model.cloud;
   const status = states.get(version?.tag);
+  const showStatus =
+    !checking && !inventoryStale && !remote && installed.includes(version?.tag);
   const recommended = recommend(versions, hardware, installed);
   function label(v: ModelVersion) {
     return [
@@ -302,7 +306,12 @@ export default function CatalogModelPage({
               {t("Recommended")} · {recommended.tag}
             </button>
           )}
-          {installed.includes(version?.tag) && !remote && !checking && (
+          {inventoryStale && installed.length > 0 && !checking && (
+            <span className="unavailable" role="alert">
+              {t("Could not refresh installed models. Update status unknown.")}
+            </span>
+          )}
+          {showStatus && (
             <span
               className={
                 status === "update" ? "update-label" : "catalog-last-updated"
@@ -331,7 +340,13 @@ export default function CatalogModelPage({
                 }
               }}
             >
-              {t(checking ? "Checking versions…" : "Check for updates")}
+              {t(
+                checking
+                  ? "Checking versions…"
+                  : inventoryStale
+                    ? "Retry check"
+                    : "Check for updates",
+              )}
             </button>
           )}
         </div>
