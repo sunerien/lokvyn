@@ -53,10 +53,17 @@ function stubIntersectionObservers() {
   );
   return observers;
 }
-function intersect(observers: TestObserver[], target: Element) {
-  const observer = observers.find((item) => item.targets.includes(target));
+function waitForObserver(observers: TestObserver[], target: Element) {
+  return waitFor(() => {
+    const observer = observers.find((item) => item.targets.includes(target));
+    if (!observer) throw new Error("Target is not being observed yet");
+    return observer;
+  });
+}
+async function intersect(observers: TestObserver[], target: Element) {
+  const observer = await waitForObserver(observers, target);
   act(() =>
-    observer?.callback(
+    observer.callback(
       [
         {
           isIntersecting: true,
@@ -614,7 +621,7 @@ describe("desktop workspace", () => {
       ).toBe(true);
     });
     const catalogEnd = await screen.findByTestId("catalog-end");
-    intersect(observers, catalogEnd);
+    await intersect(observers, catalogEnd);
     const retryLoad = await screen.findByRole("button", {
       name: "Retry loading more",
     });
@@ -693,24 +700,7 @@ describe("desktop workspace", () => {
   });
 
   it("shows catalog rows before visible model details finish loading", async () => {
-    const observers: {
-      callback: IntersectionObserverCallback;
-      targets: Element[];
-    }[] = [];
-    vi.stubGlobal(
-      "IntersectionObserver",
-      class {
-        targets: Element[] = [];
-        constructor(callback: IntersectionObserverCallback) {
-          observers.push({ callback, targets: this.targets });
-        }
-        observe(target: Element) {
-          this.targets.push(target);
-        }
-        disconnect() {}
-        unobserve() {}
-      },
-    );
+    const observers = stubIntersectionObservers();
     let resolveDetails: ((value: unknown) => void) | undefined;
     vi.mocked(invoke).mockImplementation((command) => {
       if (command === "ollama_connection") return Promise.resolve("0.1.0");
@@ -743,19 +733,7 @@ describe("desktop workspace", () => {
         .mocked(invoke)
         .mock.calls.filter(([name]) => name === "ollama_catalog_model"),
     ).toHaveLength(0);
-    const observer = observers.find(({ targets }) => targets.includes(row));
-    expect(observer).toBeTruthy();
-    act(() =>
-      observer?.callback(
-        [
-          {
-            isIntersecting: true,
-            target: row,
-          } as unknown as IntersectionObserverEntry,
-        ],
-        {} as IntersectionObserver,
-      ),
-    );
+    await intersect(observers, row);
     await waitFor(() =>
       expect(invoke).toHaveBeenCalledWith("ollama_catalog_model", {
         modelName: "visible-model",
@@ -913,8 +891,12 @@ describe("desktop workspace", () => {
     fireEvent.click(
       screen.getByRole("button", { name: "Navigate to Discover" }),
     );
-    expect(await screen.findByText("stale-page")).toBeTruthy();
-    intersect(observers, screen.getByTestId("catalog-end"));
+    const row = await screen.findByRole("row", { name: /stale-page/ });
+    await waitForObserver(observers, row);
+    const catalogEnd = screen.getByTestId("catalog-end");
+    expect(observers.some(({ targets }) => targets.includes(catalogEnd))).toBe(
+      false,
+    );
     expect(
       vi
         .mocked(invoke)
@@ -1090,7 +1072,7 @@ describe("desktop workspace", () => {
         screen.getByRole("button", { name: "Navigate to Discover" }),
       );
       const row = await screen.findByRole("row", { name: /qwen3/ });
-      intersect(observers, row);
+      await intersect(observers, row);
       await waitFor(() =>
         expect(invoke).toHaveBeenCalledWith("ollama_catalog_model", {
           modelName: "qwen3",
@@ -1144,7 +1126,7 @@ describe("desktop workspace", () => {
       screen.getByRole("button", { name: "Navigate to Discover" }),
     );
     const row = await screen.findByRole("row", { name: /persisted-details/ });
-    intersect(observers, row);
+    await intersect(observers, row);
     expect(await screen.findByText("700MB")).toBeTruthy();
     expect(
       vi
@@ -1183,7 +1165,7 @@ describe("desktop workspace", () => {
       screen.getByRole("button", { name: "Navigate to Discover" }),
     );
     const row = await screen.findByRole("row", { name: /cached-model/ });
-    intersect(observers, row);
+    await intersect(observers, row);
     expect(await screen.findByText("700MB")).toBeTruthy();
     vi.useFakeTimers();
     fireEvent.click(screen.getByRole("button", { name: "Navigate to Chat" }));
@@ -1241,7 +1223,7 @@ describe("desktop workspace", () => {
       screen.getByRole("button", { name: "Navigate to Discover" }),
     );
     const row = await screen.findByRole("row", { name: /retry-model/ });
-    intersect(observers, row);
+    await intersect(observers, row);
     const retry = await screen.findByRole("button", {
       name: "Retry details retry-model",
     });
