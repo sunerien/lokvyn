@@ -138,7 +138,14 @@ export default function App() {
   const [locale, setLocale] = useState<Locale>(readLocale);
   const [appVersion, setAppVersion] = useState("");
   const t = (source: string) => translate(locale, source);
-  const [view, setView] = useState<View>("Installed models");
+  const [view, setCurrentView] = useState<View>("Installed models");
+  const [catalogSelection, setCatalogSelection] = useState<CatalogModel | null>(
+    null,
+  );
+  function setView(next: View) {
+    setCatalogSelection(null);
+    setCurrentView(next);
+  }
   const [search, setSearch] = useState("");
   const [collapsed, setCollapsed] = useState(false);
   const [chatModel, setChatModel] = useState("");
@@ -895,7 +902,7 @@ export default function App() {
             <span className="eyebrow">
               {t(isModelView ? "MODEL WORKSPACE" : "LOCAL WORKSPACE")}
             </span>
-            <h1 id="title">{t(view)}</h1>
+            <h1 id="title">{t(catalogSelection ? "Model details" : view)}</h1>
           </div>
           {isModelView && (
             <button className="primary" onClick={() => setView("Discover")}>
@@ -1147,6 +1154,8 @@ export default function App() {
             )}
             {!isModelView && (
               <WorkspaceViews
+                catalogSelection={catalogSelection}
+                setCatalogSelection={setCatalogSelection}
                 view={view}
                 models={
                   models.state === "loaded"

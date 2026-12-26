@@ -6,6 +6,8 @@ import { translate, type Locale } from "./i18n";
 export type ModelVersion = {
   tag: string;
   downloadSize: string | null;
+  context?: string | null;
+  input?: string | null;
 };
 
 function tagPrecision(tag: string) {
