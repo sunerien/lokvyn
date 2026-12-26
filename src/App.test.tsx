@@ -585,6 +585,11 @@ describe("desktop workspace", () => {
     );
     expect(await screen.findByText("qwen3")).toBeTruthy();
     expect(screen.getByText("gemma4")).toBeTruthy();
+    expect(screen.queryByText(/models shown$/)).toBeNull();
+    expect(screen.queryByText("Live catalog")).toBeNull();
+    expect(
+      screen.queryByText("Catalog data is provided by the Ollama library."),
+    ).toBeNull();
     expect(screen.getByText("Installed")).toBeTruthy();
     expect(screen.getByText("25.8M")).toBeTruthy();
     expect(screen.getByText("5.2GB - 9.3GB")).toBeTruthy();
