@@ -285,7 +285,7 @@ export default function WorkspaceViews({
           if (!entry.isIntersecting) continue;
           const modelName = (entry.target as HTMLElement).dataset.catalogModel;
           const model = modelName ? modelsByName.get(modelName) : undefined;
-          if (modelName && model && !model.cloud && !model.variants) {
+          if (modelName && model && !model.cloud && !model.variants?.length) {
             loadCatalogModelDetailsRef.current(modelName);
           }
           observer.unobserve(entry.target);
@@ -407,6 +407,10 @@ export default function WorkspaceViews({
                   detailState?.state === "loaded"
                     ? detailState.value.variants
                     : model.variants;
+                const needsDetails =
+                  !model.cloud &&
+                  !variants?.length &&
+                  detailState?.state !== "loaded";
                 const detailedModel = {
                   ...model,
                   variants,
@@ -683,7 +687,7 @@ export default function WorkspaceViews({
                       </div>
                     </td>
                     <td className="directory-size">
-                      {detailState?.state === "error" && !variants ? (
+                      {needsDetails && detailState?.state === "error" ? (
                         <span className="catalog-detail-error">
                           {t("Could not load model details")}{" "}
                           <button
@@ -696,12 +700,8 @@ export default function WorkspaceViews({
                             {t("Retry details")}
                           </button>
                         </span>
-                      ) : detailState?.state === "loading" &&
-                        !variants &&
-                        !model.cloud ? (
+                      ) : needsDetails && detailState?.state === "loading" ? (
                         <span>{t("Loading...")}</span>
-                      ) : !variants && !model.cloud ? (
-                        "-"
                       ) : (
                         catalogSize
                       )}
@@ -797,12 +797,7 @@ export default function WorkspaceViews({
                               ? "Retry download"
                               : "Download model",
                           )}
-                          disabled={
-                            !connected ||
-                            (!model.cloud &&
-                              !model.variants &&
-                              detailState?.state !== "loaded")
-                          }
+                          disabled={!connected || needsDetails}
                           onClick={() => {
                             if (!selectedTag && model.sizes.length > 1) {
                               setChoosingModelVariant({
