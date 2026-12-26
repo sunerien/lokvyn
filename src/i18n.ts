@@ -18,8 +18,6 @@ const chinese: Record<string, string> = {
   "Collapse sidebar": "收起侧边栏",
   "Expand sidebar": "展开侧边栏",
   "Navigate to {view}": "导航到{view}",
-  "MODEL WORKSPACE": "模型工作区",
-  "LOCAL WORKSPACE": "本地工作区",
   "Browse models": "浏览模型",
   "Connecting to Ollama...": "正在连接 Ollama...",
   "Ollama is unavailable": "Ollama 当前不可用",
@@ -106,6 +104,71 @@ const chinese: Record<string, string> = {
   "Ollama library": "Ollama 模型库",
   "Model directory": "模型目录",
   "Model family": "模型系列",
+  "Local + cloud": "本地与云端",
+  "Runs on this Mac": "仅看本机预计可运行",
+  "Version filters": "版本筛选",
+  "Reset filters": "清除版本筛选",
+  "All download sizes": "全部下载大小",
+  "All parameters": "全部参数量",
+  "All precisions": "全部量化精度",
+  "Not tagged": "未标注",
+  "Parameters and precision use version tags. Size ranges use the upper bound.":
+    "参数量和精度按版本标签筛选，大小范围按上限计算。",
+  "Matching version": "匹配版本",
+  "Checking versions…": "正在检查版本…",
+  "Some versions could not be checked.": "部分版本未能加载。",
+  "Download count": "下载量",
+  "Model version": "模型版本",
+  "Cloud version": "云端版本",
+  Recommended: "本机推荐",
+  Update: "更新",
+  "Update available": "有可用更新",
+  "Check for updates": "检查更新",
+  "Could not refresh installed models. Update status unknown.":
+    "无法刷新已安装模型，暂时无法判断是否有更新。",
+  "Retry check": "重新检查",
+  "Up to date": "已是最新版本",
+  "Update status unknown": "无法判断是否有更新",
+  "Confirm update": "确认更新",
+  "The library version differs. Updating replaces this local tag.":
+    "本地版本与模型库不同，更新将替换本地同名标签。",
+  "Hardware fit": "本机适配评估",
+  "Likely to run": "预计可运行",
+  "Tight on memory": "内存较紧张",
+  "Likely insufficient memory": "预计内存不足",
+  "Low disk space": "磁盘空间不足",
+  "Depends on size": "取决于实际大小",
+  "Hardware unavailable": "无法读取本机配置",
+  "Memory unknown": "内存未知",
+  "Disk space unknown": "磁盘空间未知",
+  "Size unknown": "大小未知",
+  Unknown: "未知",
+  "Checking hardware…": "正在检测本机配置…",
+  "RAM needed / total": "所需内存 / 总量",
+  "Disk needed / free": "所需磁盘 / 可用",
+  "Upper estimate": "按上限估算",
+  "How it’s estimated": "估算依据",
+  "Try a smaller or more heavily quantized version.":
+    "建议选择更小的模型或更低精度的量化版本。",
+  "Free up space or choose a smaller download.":
+    "建议清理磁盘空间或选择更小的版本。",
+  "Close other apps and keep the context short.":
+    "建议关闭其他应用，缩短上下文。",
+  "No reliable download size is available for this version.":
+    "缺少该版本的下载大小，暂时无法估算。",
+  "Allow for the upper end of the size range.":
+    "该版本的大小有浮动，建议按上限预留空间。",
+  "Check memory and storage manually before downloading.":
+    "请在下载前自行核对本机内存和磁盘空间。",
+  "Check the free space on your model drive.": "请核对模型所在磁盘的可用空间。",
+  "Check your computer’s memory before downloading.":
+    "请在下载前核对本机内存。",
+  "Longer contexts and other apps can increase memory use.":
+    "长上下文和其他应用会增加内存占用。",
+  "For a short context, allow 20% above the model size (at least 1 GiB extra). Less than 3 GiB left for the system is tight. Actual use depends on context, backend and other apps.":
+    "按短上下文估算，在模型大小基础上额外预留 20%（至少 1 GiB）。留给系统不足 3 GiB 时提示内存紧张。实际占用取决于上下文、推理后端和其他应用。",
+  "Storage assumes a full download to the model drive detected by Lokvyn. Shared files or a different Ollama directory can change the result.":
+    "按完整下载估算，使用 Lokvyn 检测到的模型存储卷。复用已有文件或 Ollama 另设目录时，实际所需和可用空间可能不同。",
   "Choose a version": "选择模型版本",
   "Version tag": "版本标签",
   Precision: "量化精度",
@@ -219,7 +282,9 @@ const chinese: Record<string, string> = {
   "Key management requires a Lokvyn gateway. No gateway is running.":
     "密钥管理需要 Lokvyn 网关，目前没有网关运行。",
   "Local workspace": "本地工作区",
-  "Connection and application information.": "连接和应用信息。",
+  "Page style": "页面风格",
+  Standard: "标准",
+  Compact: "紧凑",
   Connection: "连接",
   Service: "服务",
   Address: "地址",
@@ -254,7 +319,9 @@ const chinese: Record<string, string> = {
 };
 
 export function translate(locale: Locale, source: string): string {
-  return locale === "zh-CN" ? (chinese[source] ?? source) : source;
+  return locale === "zh-CN" && Object.hasOwn(chinese, source)
+    ? chinese[source]
+    : source;
 }
 
 export function readLocale(): Locale {

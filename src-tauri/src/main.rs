@@ -1,5 +1,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+#[cfg(target_os = "macos")]
+mod hardware;
+
 use scraper::{Html, Selector};
 use std::{
     collections::{BTreeMap, HashMap},
@@ -123,6 +126,8 @@ fn valid_single_download_size(value: &str) -> bool {
 
 #[derive(Debug, PartialEq)]
 struct ModelVariant {
+    cloud: bool,
+    digest: Option<String>,
     context: Option<String>,
     input: Option<String>,
     tag: String,
@@ -253,6 +258,7 @@ fn parse_model_variants(html: &str, model_name: &str) -> Vec<ModelVariant> {
         Ok(selector) => selector,
         Err(_) => return Vec::new(),
     };
+    let id_selector = Selector::parse("span.font-mono").expect("valid model id selector");
     let input_selector = Selector::parse(".grid > div.col-span-2").expect("valid input selector");
     let href_prefix = format!("/library/{model_name}:");
     let mut variants = Vec::new();
@@ -273,11 +279,19 @@ fn parse_model_variants(html: &str, model_name: &str) -> Vec<ModelVariant> {
             continue;
         }
         let mut fields = group.select(&size_selector);
-        let download_size = fields
-            .next()
-            .map(element_text)
-            .filter(|value| valid_download_size(value));
+        let size = fields.next().map(element_text);
+        let cloud = tag == "cloud"
+            || tag.ends_with("-cloud")
+            || size
+                .as_deref()
+                .is_some_and(|value| value.ends_with(" Usage"));
+        let download_size = size.filter(|value| !cloud && valid_download_size(value));
+        let digest = group.select(&id_selector).map(element_text).find(|value| {
+            matches!(value.len(), 12 | 64) && value.bytes().all(|b| b.is_ascii_hexdigit())
+        });
         variants.push(ModelVariant {
+            cloud,
+            digest,
             tag: tag.to_owned(),
             download_size,
             context: fields
@@ -435,6 +449,7 @@ fn valid_model_name(value: &str) -> bool {
 
 #[derive(Debug, PartialEq)]
 struct OllamaModel {
+    digest: Option<String>,
     name: String,
     size: Option<u64>,
     modified_at: Option<String>,
@@ -712,7 +727,14 @@ async fn fetch_models(url: &str, timeout: Duration) -> Result<Vec<OllamaModel>, 
                 .and_then(serde_json::Value::as_str)
                 .filter(|value| !value.trim().is_empty() && value.len() <= 64)
                 .map(str::to_owned);
+            let digest = model
+                .get("digest")
+                .and_then(serde_json::Value::as_str)
+                .map(|value| value.strip_prefix("sha256:").unwrap_or(value))
+                .filter(|value| value.len() == 64 && value.bytes().all(|b| b.is_ascii_hexdigit()))
+                .map(str::to_owned);
             Ok(OllamaModel {
+                digest,
                 name,
                 size,
                 modified_at,
@@ -733,6 +755,7 @@ async fn ollama_models() -> Result<Vec<serde_json::Value>, String> {
                         "name": model.name,
                         "size": model.size,
                         "modifiedAt": model.modified_at,
+                        "digest": model.digest,
                     })
                 })
                 .collect()
@@ -819,6 +842,8 @@ async fn ollama_catalog_model(model_name: String) -> Result<serde_json::Value, S
             "downloadSize": variant.download_size,
             "context": variant.context,
             "input": variant.input,
+            "cloud": variant.cloud,
+            "digest": variant.digest,
         })).collect::<Vec<_>>(),
         "downloadSize": default_download_size(&variants),
     }))
@@ -1313,6 +1338,22 @@ mod tests {
     }
 
     #[test]
+    fn identifies_cloud_versions_and_manifest_ids_per_tag() {
+        let tags = parse_model_variants(
+            r#"
+        <div class="group px-4 py-3"><a href="/library/demo:cloud">cloud</a><p class="col-span-2">High Usage</p></div>
+        <div class="group px-4 py-3"><a href="/library/demo:latest">latest</a><p class="col-span-2">Medium Usage</p></div>
+        <div class="group px-4 py-3"><a href="/library/demo:4b">4b</a><span class="font-mono"> 123abc456def </span><p class="col-span-2">3GB</p></div>
+        "#,
+            "demo",
+        );
+        assert!(tags[0].cloud && tags[1].cloud);
+        assert!(!tags[2].cloud);
+        assert_eq!(tags[2].digest.as_deref(), Some("123abc456def"));
+        assert_eq!(tags[0].digest, None);
+    }
+
+    #[test]
     fn parses_parameter_tags_and_download_sizes_from_ollama_tags_page() {
         let html = r#"
             <div class="group px-4 py-3">
@@ -1341,18 +1382,24 @@ mod tests {
             parse_model_variants(html, "ripple-preview"),
             vec![
                 ModelVariant {
+                    cloud: false,
+                    digest: None,
                     context: Some("64K".into()),
                     input: Some("Text, Image".into()),
                     tag: "latest".into(),
                     download_size: Some("39GB - 46GB".into()),
                 },
                 ModelVariant {
+                    cloud: false,
+                    digest: None,
                     context: None,
                     input: None,
                     tag: "65b".into(),
                     download_size: Some("39GB - 46GB".into()),
                 },
                 ModelVariant {
+                    cloud: false,
+                    digest: None,
                     context: None,
                     input: None,
                     tag: "65b-q4_K_M".into(),
@@ -1594,7 +1641,7 @@ mod tests {
 
     #[test]
     fn reads_model_metadata_and_omits_invalid_optional_values() {
-        let body = r#"{"models":[{"name":"alpha:latest","size":4294967296,"modified_at":"2025-01-02T03:04:05Z"},{"name":"beta:latest","size":"unknown","modified_at":"not-a-date"},{"name":"gamma:latest"}]}"#;
+        let body = r#"{"models":[{"name":"alpha:latest","digest":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","size":4294967296,"modified_at":"2025-01-02T03:04:05Z"},{"name":"beta:latest","size":"unknown","modified_at":"not-a-date"},{"name":"gamma:latest"}]}"#;
         let response = format!(
             "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n{}",
             body.len(),
@@ -1606,6 +1653,7 @@ mod tests {
         assert_eq!(result.len(), 3);
         assert_eq!(result[0].name, "alpha:latest");
         assert_eq!(result[0].size, Some(4_294_967_296));
+        assert_eq!(result[0].digest.as_deref().map(str::len), Some(64));
         assert_eq!(
             result[0].modified_at.as_deref(),
             Some("2025-01-02T03:04:05Z")
@@ -1882,9 +1930,26 @@ mod tests {
     }
 }
 
+#[tauri::command]
+async fn local_hardware() -> Option<serde_json::Value> {
+    #[cfg(target_os = "macos")]
+    {
+        tokio::time::timeout(
+            Duration::from_secs(3),
+            tokio::task::spawn_blocking(hardware::snapshot),
+        )
+        .await
+        .ok()?
+        .ok()
+    }
+    #[cfg(not(target_os = "macos"))]
+    None
+}
+
 fn main() {
     tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![
+            local_hardware,
             ollama_connection,
             ollama_models,
             ollama_catalog,

@@ -12,13 +12,32 @@ import {
   Play,
   Search,
   RefreshCw,
+  Rows2,
+  Rows3,
   Server,
   X,
 } from "lucide-react";
 import { translate, type Locale } from "./i18n";
+import VersionFilters from "./VersionFilters";
+import {
+  defaultFilters,
+  filterVersions,
+  formatDownloads,
+  isCloud,
+  recommend,
+  updateState,
+} from "./catalogVersions";
+import { parseCatalogSizeValues, useHardware } from "./fitEstimate";
 import CatalogModelPage from "./CatalogModelPage";
 import ModelVersionDialog, { type ModelVersion } from "./ModelVersionDialog";
 import { Select, TextArea, TextInput } from "./FormControls";
+
+export type Density = "standard" | "compact";
+
+const densities = [
+  { value: "standard", label: "Standard", icon: Rows2 },
+  { value: "compact", label: "Compact", icon: Rows3 },
+] as const;
 
 export type View =
   | "Discover"
@@ -53,6 +72,7 @@ type CatalogModelDetailState =
   | {
       state: "loaded";
       value: Pick<CatalogModel, "variants" | "downloadSize">;
+      stale?: boolean;
     }
   | { state: "error" };
 
@@ -74,26 +94,6 @@ function formatBytes(bytes: number) {
     unit += 1;
   } while (value >= 1024 && unit < units.length - 1);
   return `${value.toFixed(1)} ${units[unit]}`;
-}
-
-function parseCatalogSizeValues(value: string | null | undefined) {
-  const unitMultipliers: Record<string, number> = {
-    B: 1,
-    KB: 1024,
-    MB: 1024 ** 2,
-    GB: 1024 ** 3,
-    TB: 1024 ** 4,
-  };
-  return [...(value ?? "").matchAll(/(\d+(?:\.\d+)?)\s*(TB|GB|MB|KB|B)\b/gi)]
-    .map((match) => {
-      const unit = match[2].toUpperCase();
-      const amount = Number(match[1]);
-      return {
-        bytes: amount * unitMultipliers[unit],
-        label: `${match[1]}${unit}`,
-      };
-    })
-    .filter((size) => Number.isFinite(size.bytes));
 }
 
 function modelCatalogSize(model: CatalogModel) {
@@ -165,12 +165,16 @@ export default function WorkspaceViews({
   view,
   catalogSelection,
   setCatalogSelection,
-  models,
+  installedModels,
+  inventoryStale,
+  refreshInstalled,
   chatModel,
   setChatModel,
   connected,
   locale,
   setLocale,
+  density,
+  onDensityChange,
   appVersion,
   catalog,
   catalogUpdatedAt,
@@ -193,18 +197,25 @@ export default function WorkspaceViews({
   view: View;
   catalogSelection: CatalogModel | null;
   setCatalogSelection: (model: CatalogModel | null) => void;
-  models: string[];
+  installedModels: { name: string; digest?: string | null }[];
+  inventoryStale: boolean;
+  refreshInstalled: () => Promise<void>;
   chatModel: string;
   setChatModel: (model: string) => void;
   connected: boolean;
   locale: Locale;
   setLocale: (locale: Locale) => void;
+  density: Density;
+  onDensityChange: (density: Density) => void;
   appVersion: string;
   catalog: Catalog;
   catalogUpdatedAt: number | null;
   catalogRefreshError: boolean;
   catalogModelDetails: Record<string, CatalogModelDetailState>;
-  loadCatalogModelDetails: (modelName: string, retry?: boolean) => void;
+  loadCatalogModelDetails: (
+    modelName: string,
+    retry?: boolean,
+  ) => Promise<void>;
   catalogQuery: string;
   setCatalogQuery: (query: string) => void;
   catalogSort: string;
@@ -219,10 +230,24 @@ export default function WorkspaceViews({
   cancelDownload: (model: string) => void;
 }) {
   const t = (source: string) => translate(locale, source);
+  const models = installedModels.map((v) => v.name);
+  const digests = new Map(
+    installedModels.map((m) => [
+      m.name.includes(":") ? m.name : m.name + ":latest",
+      m.digest,
+    ]),
+  );
+  const [filters, setFilters] = useState(defaultFilters);
+  const hardware = useHardware(view === "Discover" && filters.fit);
+  const localFilter =
+    catalogCapability === "local" || catalogCapability === "cloud";
+  const filtering = localFilter || Object.values(filters).some(Boolean);
   const [apiModel, setApiModel] = useState("");
   const [picker, setPicker] = useState<{
     modelName: string;
     versions: ModelVersion[];
+    updates: string[];
+    preferredTag?: string;
   } | null>(null);
   const returnPosition = useRef<{ name: string; top: number } | null>(null);
   const catalogEndRef = useRef<HTMLDivElement>(null);
@@ -262,6 +287,7 @@ export default function WorkspaceViews({
     if (
       view !== "Discover" ||
       catalogSelection ||
+      filtering ||
       catalog.state !== "loaded" ||
       !catalog.hasMore ||
       catalog.loadMoreError ||
@@ -284,6 +310,7 @@ export default function WorkspaceViews({
     return () => observer.disconnect();
   }, [
     catalogSelection,
+    filtering,
     catalog.hasMore,
     catalog.loadMoreError,
     catalog.loadingMore,
@@ -295,6 +322,7 @@ export default function WorkspaceViews({
     if (
       view !== "Discover" ||
       catalogSelection ||
+      filtering ||
       typeof IntersectionObserver === "undefined"
     )
       return;
@@ -307,7 +335,7 @@ export default function WorkspaceViews({
           if (!entry.isIntersecting) continue;
           const modelName = (entry.target as HTMLElement).dataset.catalogModel;
           const model = modelName ? modelsByName.get(modelName) : undefined;
-          if (modelName && model && !model.cloud && !model.variants?.length) {
+          if (modelName && model && !model.variants?.length) {
             loadCatalogModelDetailsRef.current(modelName);
           }
           observer.unobserve(entry.target);
@@ -321,7 +349,32 @@ export default function WorkspaceViews({
     return () => {
       observer.disconnect();
     };
-  }, [catalog.models, catalogSelection, view]);
+  }, [catalog.models, catalogSelection, filtering, view]);
+
+  // Rows hidden by client-side filters cannot trigger the viewport observer.
+  // Scan only pages the user has requested and bound concurrent lookups.
+  useEffect(() => {
+    if (
+      view !== "Discover" ||
+      !filtering ||
+      catalogSelection ||
+      catalog.state !== "loaded"
+    )
+      return;
+    const pending = catalog.models.filter((model) => !model.variants?.length);
+    let active = true;
+    async function next() {
+      while (active) {
+        const model = pending.shift();
+        if (!model) break;
+        await loadCatalogModelDetailsRef.current(model.name);
+      }
+    }
+    for (let i = 0; i < 4; i++) void next();
+    return () => {
+      active = false;
+    };
+  }, [catalog.models, catalogSelection, catalog.state, filtering, view]);
 
   function renderCatalogModel(model: CatalogModel, expanded = false) {
     const detailState = catalogModelDetails[model.name];
@@ -329,27 +382,73 @@ export default function WorkspaceViews({
       detailState?.state === "loaded"
         ? detailState.value.variants
         : model.variants;
-    const needsDetails =
-      !model.cloud && !variants?.length && detailState?.state !== "loaded";
+    const needsDetails = !variants?.length && detailState?.state !== "loaded";
+    const cloudVersions = variants?.filter(isCloud) ?? [];
+    const hasCloud = !!model.cloud || cloudVersions.length > 0;
+    const cloudOnly = hasCloud && !variants?.some((v) => !isCloud(v));
     const detailedModel = {
       ...model,
+      cloud: cloudOnly,
+      // A cloud tag can already cover an advertised parameter size.
       variants,
       downloadSize:
         detailState?.state === "loaded"
           ? detailState.value.downloadSize
           : model.downloadSize,
     };
-    const versions = downloadVersions(detailedModel);
+    const versions = cloudOnly
+      ? []
+      : downloadVersions(detailedModel).filter((v) => !isCloud(v));
     const localTags = installedTags(model.name, models);
-    const allInstalled = versions.length
-      ? versions.every(({ tag }) => localTags.includes(tag))
-      : localTags.includes("latest");
-    const targetModel =
-      versions.length === 1 ? `${model.name}:${versions[0].tag}` : model.name;
-    const task = downloads.find(
-      (item) => !model.cloud && item.model.split(":")[0] === model.name,
+    const matched = filtering
+      ? filterVersions(versions, filters, hardware, localTags)
+      : versions;
+    const hasVersionFilter = Object.values(filters).some(Boolean);
+    if (!expanded && filtering) {
+      if (catalogCapability === "cloud" && !hasCloud) return null;
+      if (
+        (catalogCapability === "local" || hasVersionFilter) &&
+        (needsDetails || !matched.length)
+      )
+        return null;
+    }
+    const stale =
+      inventoryStale || (detailState?.state === "loaded" && detailState.stale);
+    const states = new Map(
+      versions.map(
+        (v) =>
+          [
+            v.tag,
+            stale
+              ? "unknown"
+              : updateState(v, digests.get(model.name + ":" + v.tag)),
+          ] as const,
+      ),
     );
-    const catalogSize = modelCatalogSize(detailedModel);
+    const choices = expanded ? versions : matched;
+    const updates = choices
+      .filter((v) => states.get(v.tag) === "update")
+      .map((v) => v.tag);
+    const allInstalled = choices.length
+      ? choices.every(({ tag }) => localTags.includes(tag))
+      : localTags.includes("latest");
+    const task = downloads.find(
+      (item) => !cloudOnly && item.model.split(":")[0] === model.name,
+    );
+    const catalogSize = modelCatalogSize({
+      ...detailedModel,
+      variants: matched,
+      sizes: hasVersionFilter ? [] : model.sizes,
+      downloadSize: filtering ? null : detailedModel.downloadSize,
+    });
+    const preferred = hasVersionFilter
+      ? (
+          matched.find((v) => updates.includes(v.tag)) ??
+          recommend(matched, hardware, localTags) ??
+          matched.find((v) => !localTags.includes(v.tag)) ??
+          matched[0]
+        )?.tag
+      : undefined;
     const progress = (
       <>
         {(task?.state === "queued" ||
@@ -413,8 +512,10 @@ export default function WorkspaceViews({
     );
     const capabilities = (
       <div className="capability-list">
-        {model.cloud && (
-          <span className="capability capability-cloud">{t("cloud")}</span>
+        {hasCloud && (
+          <span className="capability capability-cloud">
+            {t(cloudOnly ? "cloud" : "Local + cloud")}
+          </span>
         )}
         {model.capabilities.map((value) => (
           <span className="capability" key={value}>
@@ -423,103 +524,142 @@ export default function WorkspaceViews({
         ))}
       </div>
     );
-    const action = model.cloud ? (
-      <span
-        className="cloud-only-label"
-        title={t(
-          "Cloud-only models run remotely and cannot be downloaded locally.",
-        )}
-      >
-        {t("Cloud only")}
-      </span>
-    ) : allInstalled && !needsDetails ? (
-      <span className="installed-label">{t("Installed")}</span>
-    ) : task?.state === "downloading" ? (
-      <div className="directory-download-actions">
-        <button
-          className="icon-button"
-          type="button"
-          aria-label={`${t("Pause")} ${model.name}`}
-          title={t("Pause")}
-          onClick={() => pauseDownload(task.model)}
-        >
-          <Pause size={15} aria-hidden="true" />
-        </button>
-        <button
-          className="icon-button destructive"
-          type="button"
-          aria-label={`${t("Cancel download")} ${model.name}`}
-          title={t("Cancel download")}
-          onClick={() => cancelDownload(task.model)}
-        >
-          <X size={15} aria-hidden="true" />
-        </button>
-      </div>
-    ) : task?.state === "paused" ? (
-      <div className="directory-download-actions">
-        <button
-          className="icon-button"
-          type="button"
-          aria-label={`${t("Resume")} ${model.name}`}
-          title={t("Resume")}
-          disabled={!connected}
-          onClick={() => startDownload(task.model)}
-        >
-          <Play size={15} aria-hidden="true" />
-        </button>
-        <button
-          className="icon-button destructive"
-          type="button"
-          aria-label={`${t("Cancel download")} ${model.name}`}
-          title={t("Cancel download")}
-          onClick={() => cancelDownload(task.model)}
-        >
-          <X size={15} aria-hidden="true" />
-        </button>
-      </div>
-    ) : task?.state === "queued" ? (
-      <div className="directory-download-actions">
-        <button
-          className="icon-button destructive"
-          type="button"
-          aria-label={`${t("Cancel download")} ${model.name}`}
-          title={t("Cancel download")}
-          onClick={() => cancelDownload(task.model)}
-        >
-          <X size={15} aria-hidden="true" />
-        </button>
-      </div>
-    ) : (
-      <>
-        {localTags.length > 0 && (
-          <span className="installed-label">{t("Installed")}</span>
-        )}
-        <button
-          type="button"
-          aria-haspopup={versions.length > 1 ? "dialog" : undefined}
-          className={expanded ? "primary" : "icon-button"}
-          aria-label={`${t("Download")} ${model.name}`}
+    function action(requestedTag?: string) {
+      const updating =
+        !!updates.length && (!requestedTag || updates.includes(requestedTag));
+      if (cloudOnly && (needsDetails || !cloudVersions.length))
+        return (
+          <span className="catalog-last-updated">
+            {needsDetails && detailState?.state !== "error"
+              ? t("Checking versions…")
+              : t("Unknown")}
+          </span>
+        );
+      const selectedInstalled =
+        !!requestedTag && localTags.includes(requestedTag) && !updating;
+      return cloudOnly ? (
+        <span
+          className="cloud-only-label"
           title={t(
-            task?.state === "error" ? "Retry download" : "Download model",
+            "Cloud-only models run remotely and cannot be downloaded locally.",
           )}
-          disabled={!connected || needsDetails}
-          onClick={() => {
-            if (versions.length > 1)
-              setPicker({ modelName: model.name, versions });
-            else startDownload(targetModel);
-          }}
         >
-          <ArrowDownToLine size={17} />
-          {expanded && t("Download")}
-        </button>
-      </>
-    );
+          {t("Cloud only")}
+        </span>
+      ) : selectedInstalled ||
+        (allInstalled && !updates.length && !needsDetails) ? (
+        <span className="installed-label">{t("Installed")}</span>
+      ) : task?.state === "downloading" ? (
+        <div className="directory-download-actions">
+          <button
+            className="icon-button"
+            type="button"
+            aria-label={`${t("Pause")} ${model.name}`}
+            title={t("Pause")}
+            onClick={() => pauseDownload(task.model)}
+          >
+            <Pause size={15} aria-hidden="true" />
+          </button>
+          <button
+            className="icon-button destructive"
+            type="button"
+            aria-label={`${t("Cancel download")} ${model.name}`}
+            title={t("Cancel download")}
+            onClick={() => cancelDownload(task.model)}
+          >
+            <X size={15} aria-hidden="true" />
+          </button>
+        </div>
+      ) : task?.state === "paused" ? (
+        <div className="directory-download-actions">
+          <button
+            className="icon-button"
+            type="button"
+            aria-label={`${t("Resume")} ${model.name}`}
+            title={t("Resume")}
+            disabled={!connected}
+            onClick={() => startDownload(task.model)}
+          >
+            <Play size={15} aria-hidden="true" />
+          </button>
+          <button
+            className="icon-button destructive"
+            type="button"
+            aria-label={`${t("Cancel download")} ${model.name}`}
+            title={t("Cancel download")}
+            onClick={() => cancelDownload(task.model)}
+          >
+            <X size={15} aria-hidden="true" />
+          </button>
+        </div>
+      ) : task?.state === "queued" ? (
+        <div className="directory-download-actions">
+          <button
+            className="icon-button destructive"
+            type="button"
+            aria-label={`${t("Cancel download")} ${model.name}`}
+            title={t("Cancel download")}
+            onClick={() => cancelDownload(task.model)}
+          >
+            <X size={15} aria-hidden="true" />
+          </button>
+        </div>
+      ) : (
+        <>
+          {localTags.length > 0 && !updating && (
+            <span className="installed-label">{t("Installed")}</span>
+          )}
+          <button
+            type="button"
+            aria-haspopup="dialog"
+            className={expanded ? "primary" : "icon-button"}
+            aria-label={`${t(updating ? "Update" : "Download")} ${model.name}`}
+            title={t(
+              updating
+                ? "Update available"
+                : task?.state === "error"
+                  ? "Retry download"
+                  : "Download model",
+            )}
+            disabled={!connected || needsDetails}
+            onClick={() => {
+              setPicker({
+                modelName: model.name,
+                updates,
+                preferredTag: requestedTag ?? preferred,
+                versions: choices.length
+                  ? choices
+                  : [
+                      {
+                        tag: "",
+                        downloadSize: detailedModel.downloadSize ?? null,
+                      },
+                    ],
+              });
+            }}
+          >
+            {updating ? <RefreshCw size={16} /> : <ArrowDownToLine size={17} />}
+            {expanded && t(updating ? "Update" : "Download")}
+          </button>
+        </>
+      );
+    }
     if (expanded)
       return (
         <CatalogModelPage
           model={detailedModel}
           locale={locale}
           versions={versions}
+          cloudVersions={cloudVersions}
+          preferredTag={preferred}
+          states={states}
+          inventoryStale={inventoryStale}
+          onCheck={async () => {
+            await Promise.all([
+              refreshInstalled(),
+              loadCatalogModelDetails(model.name, true),
+            ]);
+          }}
           installed={localTags}
           capabilities={capabilities}
           action={action}
@@ -552,10 +692,21 @@ export default function WorkspaceViews({
                 {model.name}
               </button>
               <p>{model.description}</p>
-              {model.sizes.length > 0 && (
-                <span className="model-size-hints">
-                  {model.sizes.join(" · ")}
+              {updates.length > 0 && (
+                <span className="update-label">
+                  {t("Update available")} · {updates.join(", ")}
                 </span>
+              )}
+              {hasVersionFilter && preferred ? (
+                <span className="model-size-hints">
+                  {t("Matching version")} · {preferred}
+                </span>
+              ) : (
+                model.sizes.length > 0 && (
+                  <span className="model-size-hints">
+                    {model.sizes.join(" · ")}
+                  </span>
+                )
               )}
               {progress}
             </div>
@@ -580,8 +731,10 @@ export default function WorkspaceViews({
             catalogSize
           )}
         </td>
-        <td className="directory-downloads">{model.downloads ?? "-"}</td>
-        <td className="directory-action">{action}</td>
+        <td className="directory-downloads">
+          {formatDownloads(model.downloads, locale) ?? "-"}
+        </td>
+        <td className="directory-action">{action()}</td>
       </tr>
     );
   }
@@ -591,13 +744,15 @@ export default function WorkspaceViews({
       <ModelVersionDialog
         modelName={picker.modelName}
         versions={picker.versions}
+        updates={picker.updates}
+        preferredTag={picker.preferredTag}
         installed={installedTags(picker.modelName, models)}
         locale={locale}
         connected={connected}
         onCancel={() => setPicker(null)}
         onDownload={(tag) => {
           setPicker(null);
-          startDownload(`${picker.modelName}:${tag}`);
+          startDownload(tag ? `${picker.modelName}:${tag}` : picker.modelName);
         }}
       />
     );
@@ -609,6 +764,26 @@ export default function WorkspaceViews({
         </>
       );
 
+    const rows =
+      catalog.state === "loaded"
+        ? catalog.models
+            .map((model) => renderCatalogModel(model))
+            .filter(Boolean)
+        : [];
+    const scanning =
+      (filters.fit && hardware === undefined) ||
+      (filtering &&
+        catalog.models.some(
+          (m) =>
+            !m.variants?.length &&
+            (!catalogModelDetails[m.name] ||
+              catalogModelDetails[m.name].state === "loading"),
+        ));
+    const failed = filtering
+      ? catalog.models.filter(
+          (m) => catalogModelDetails[m.name]?.state === "error",
+        )
+      : [];
     return (
       <section className="discover-view">
         <div className="directory-heading">
@@ -671,6 +846,29 @@ export default function WorkspaceViews({
             )}
           />
         </div>
+        <VersionFilters value={filters} onChange={setFilters} locale={locale} />
+        {filters.fit && hardware !== undefined && !hardware?.memoryBytes && (
+          <p role="status">{t("Hardware unavailable")}</p>
+        )}
+        {scanning && (
+          <p className="filter-feedback" role="status">
+            {t("Checking versions…")}
+          </p>
+        )}
+        {!!failed.length && (
+          <p className="filter-feedback" role="status">
+            {t("Some versions could not be checked.")}{" "}
+            <button
+              type="button"
+              className="text-button"
+              onClick={() =>
+                failed.forEach((m) => loadCatalogModelDetails(m.name, true))
+              }
+            >
+              {t("Retry details")}
+            </button>
+          </p>
+        )}
         {catalogRefreshError && (
           <p className="quiet-note" role="status">
             {t(
@@ -689,17 +887,14 @@ export default function WorkspaceViews({
                 {t("Size")}
               </th>
               <th scope="col" className="directory-downloads">
-                {t("Downloads")}
+                {t("Download count")}
               </th>
               <th scope="col" className="directory-action">
                 {t("Download")}
               </th>
             </tr>
           </thead>
-          <tbody ref={catalogRowsRef}>
-            {catalog.state === "loaded" &&
-              catalog.models.map((model) => renderCatalogModel(model))}
-          </tbody>
+          <tbody ref={catalogRowsRef}>{rows}</tbody>
         </table>
         {versionDialog}
         {catalog.state === "loading" && (
@@ -718,7 +913,7 @@ export default function WorkspaceViews({
             </button>
           </div>
         )}
-        {catalog.state === "loaded" && catalog.models.length === 0 && (
+        {catalog.state === "loaded" && !scanning && rows.length === 0 && (
           <div className="empty-state">
             <Search size={30} />
             <h3>{t("No matching models")}</h3>
@@ -731,6 +926,15 @@ export default function WorkspaceViews({
             ref={catalogEndRef}
             data-testid="catalog-end"
           >
+            {filtering && !catalog.loadingMore && !catalog.loadMoreError && (
+              <button
+                type="button"
+                disabled={scanning}
+                onClick={loadMoreCatalog}
+              >
+                {t("Load more models")}
+              </button>
+            )}
             {catalog.loadingMore && (
               <span className="catalog-loading" role="status">
                 {t("Loading...")}
@@ -976,10 +1180,43 @@ export default function WorkspaceViews({
     );
   return (
     <section className="settings-view">
-      <div className="view-heading">
-        <div>
+      <div>
+        <div className="view-heading">
           <h2>{t("Local workspace")}</h2>
-          <p>{t("Connection and application information.")}</p>
+        </div>
+        <div className="preference-row">
+          <span id="page-style-label">{t("Page style")}</span>
+          <div
+            className="density-switch"
+            role="radiogroup"
+            aria-labelledby="page-style-label"
+          >
+            {densities.map(({ value, label, icon: Icon }) => (
+              <label key={value}>
+                <input
+                  type="radio"
+                  name="density"
+                  value={value}
+                  checked={density === value}
+                  onChange={() => onDensityChange(value)}
+                />
+                <Icon size={16} aria-hidden="true" />
+                {t(label)}
+              </label>
+            ))}
+          </div>
+        </div>
+        <div className="preference-row">
+          <span>{t("Language")}</span>
+          <Select
+            label={t("Language")}
+            value={locale}
+            onChange={(value) => setLocale(value as Locale)}
+            options={[
+              { value: "en", label: "English" },
+              { value: "zh-CN", label: "简体中文" },
+            ]}
+          />
         </div>
       </div>
       <div className="settings-section">
@@ -1030,21 +1267,6 @@ export default function WorkspaceViews({
             <dd>{t("No saved conversations or keys")}</dd>
           </div>
         </dl>
-      </div>
-      <div className="settings-section language-section">
-        <h3>{t("Language")}</h3>
-        <div className="language-setting">
-          <span>{t("Language")}</span>
-          <Select
-            label={t("Language")}
-            value={locale}
-            onChange={(value) => setLocale(value as Locale)}
-            options={[
-              { value: "en", label: "English" },
-              { value: "zh-CN", label: "简体中文" },
-            ]}
-          />
-        </div>
       </div>
     </section>
   );

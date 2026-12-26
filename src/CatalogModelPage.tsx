@@ -13,6 +13,15 @@ import {
   CalendarDays,
   Layers,
 } from "lucide-react";
+import { Select } from "./FormControls";
+import {
+  formatDownloads,
+  isCloud,
+  recommend,
+  tagPrecision,
+} from "./catalogVersions";
+import { useHardware } from "./fitEstimate";
+import HardwareFit from "./HardwareFit";
 import { translate, type Locale } from "./i18n";
 import type { CatalogModel } from "./WorkspaceViews";
 import type { ModelVersion } from "./ModelVersionDialog";
@@ -74,7 +83,10 @@ function ModelOverview({
     ["Version tag", tag],
     ["Size", version?.downloadSize],
     ["Parameters", overview?.parameters],
-    ["Precision", overview?.quantization],
+    [
+      "Precision",
+      overview?.quantization ?? (tag ? tagPrecision(tag) : undefined),
+    ],
     ["Context window", version?.context],
     ["Input types", input],
     ["Architecture", overview?.architecture],
@@ -172,6 +184,11 @@ export default function CatalogModelPage({
   model,
   locale,
   versions,
+  cloudVersions,
+  preferredTag,
+  states,
+  inventoryStale,
+  onCheck,
   installed,
   capabilities,
   action,
@@ -184,9 +201,14 @@ export default function CatalogModelPage({
   model: CatalogModel;
   locale: Locale;
   versions: ModelVersion[];
+  cloudVersions: ModelVersion[];
+  preferredTag?: string;
+  states: Map<string, "current" | "update" | "unknown">;
+  inventoryStale: boolean;
+  onCheck: () => Promise<void>;
   installed: string[];
   capabilities: ReactNode;
-  action: ReactNode;
+  action: (requestedTag?: string) => ReactNode;
   progress: ReactNode;
   versionsPending: boolean;
   versionsFailed: boolean;
@@ -194,16 +216,39 @@ export default function CatalogModelPage({
   onBack: () => void;
 }) {
   const t = (source: string) => translate(locale, source);
+  const hardware = useHardware(!model.cloud);
   const back = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => {
     const workspace = back.current?.closest(".workspace-content");
     if (workspace) workspace.scrollTop = 0;
     back.current?.focus({ preventScroll: true });
   }, []);
-  const version = model.cloud
-    ? undefined
-    : (model.variants?.find(({ tag }) => tag === "latest") ??
-      model.variants?.[0]);
+  const [selectedTag, setSelectedTag] = useState<string>();
+  const [checking, setChecking] = useState(false);
+  const options = [...versions, ...cloudVersions];
+  const version =
+    options.find((v) => v.tag === (selectedTag ?? preferredTag)) ??
+    versions.find((v) => v.tag === "latest") ??
+    versions[0] ??
+    cloudVersions[0];
+  const remote = version ? isCloud(version) : model.cloud;
+  const status = states.get(version?.tag);
+  const showStatus =
+    !checking && !inventoryStale && !remote && installed.includes(version?.tag);
+  const recommended = recommend(versions, hardware, installed);
+  function label(v: ModelVersion) {
+    return [
+      v.tag,
+      isCloud(v) && t("cloud"),
+      v.tag === "latest" && t("Default"),
+      v.tag === recommended?.tag && t("Recommended"),
+      installed.includes(v.tag) &&
+        t(states.get(v.tag) === "update" ? "Update available" : "Installed"),
+      v.downloadSize,
+    ]
+      .filter(Boolean)
+      .join(" · ");
+  }
   return (
     <section className="catalog-page" aria-labelledby="catalog-title">
       <button
@@ -224,14 +269,100 @@ export default function CatalogModelPage({
             {model.downloads && (
               <span>
                 <ArrowDownToLine size={14} aria-hidden="true" />
-                {model.downloads}
+                {formatDownloads(model.downloads, locale)}
               </span>
             )}
           </div>
           {progress}
         </div>
-        <div className="catalog-page-action">{action}</div>
+        <div className="catalog-page-action">
+          {checking ? (
+            <span className="catalog-last-updated" role="status">
+              {t("Checking versions…")}
+            </span>
+          ) : remote && !model.cloud ? (
+            <span className="cloud-only-label">{t("Cloud version")}</span>
+          ) : (
+            action(version?.tag)
+          )}
+        </div>
       </header>
+      {!versionsPending && (options.length > 1 || installed.length > 0) && (
+        <div className="detail-version">
+          {options.length > 1 && (
+            <Select
+              label={t("Model version")}
+              options={options.map((v) => ({ value: v.tag, label: label(v) }))}
+              value={version.tag}
+              onChange={setSelectedTag}
+            />
+          )}
+          {!remote && recommended && recommended.tag !== version?.tag && (
+            <button
+              className="text-button"
+              type="button"
+              onClick={() => setSelectedTag(recommended.tag)}
+            >
+              {t("Recommended")} · {recommended.tag}
+            </button>
+          )}
+          {inventoryStale && installed.length > 0 && !checking && (
+            <span className="unavailable" role="alert">
+              {t("Could not refresh installed models. Update status unknown.")}
+            </span>
+          )}
+          {showStatus && (
+            <span
+              className={
+                status === "update" ? "update-label" : "catalog-last-updated"
+              }
+            >
+              {t(
+                status === "current"
+                  ? "Up to date"
+                  : status === "update"
+                    ? "Update available"
+                    : "Update status unknown",
+              )}
+            </span>
+          )}
+          {installed.length > 0 && (
+            <button
+              type="button"
+              className="text-button check-updates"
+              disabled={checking}
+              onClick={async () => {
+                setChecking(true);
+                try {
+                  await onCheck();
+                } finally {
+                  setChecking(false);
+                }
+              }}
+            >
+              {t(
+                checking
+                  ? "Checking versions…"
+                  : inventoryStale
+                    ? "Retry check"
+                    : "Check for updates",
+              )}
+            </button>
+          )}
+        </div>
+      )}
+      {!remote && !versionsPending && !versionsFailed && (
+        <HardwareFit
+          hardware={hardware}
+          locale={locale}
+          version={
+            version ?? { tag: "", downloadSize: model.downloadSize ?? null }
+          }
+          installed={
+            installed.includes(version?.tag ?? "latest") && status !== "update"
+          }
+        />
+      )}
       {versionsPending ? (
         <p role="status">{t("Loading model details...")}</p>
       ) : (
@@ -250,19 +381,36 @@ export default function CatalogModelPage({
               {t("Retry details")} {model.name}
             </button>
           )}
-          {!model.cloud && versions.length > 0 && (
-            <details className="catalog-versions" open={versions.length <= 5}>
+          {options.length > 0 && (
+            <details className="catalog-versions" open={options.length <= 5}>
               <summary>
-                {t("Available versions")} ({versions.length})
+                {t("Available versions")} ({options.length})
               </summary>
               <ul>
-                {versions.map(({ tag, downloadSize }) => (
+                {options.map(({ tag, downloadSize }) => (
                   <li key={tag}>
-                    <code>{tag}</code>
+                    <button
+                      type="button"
+                      className="text-button"
+                      aria-pressed={version.tag === tag}
+                      onClick={() => setSelectedTag(tag)}
+                    >
+                      <code>{tag}</code>
+                    </button>
                     {installed.includes(tag) && (
-                      <span className="installed-label">{t("Installed")}</span>
+                      <span className="installed-label">
+                        {t(
+                          states.get(tag) === "update"
+                            ? "Update available"
+                            : "Installed",
+                        )}
+                      </span>
                     )}
-                    <span>{downloadSize ?? t("Size unavailable")}</span>
+                    <span>
+                      {cloudVersions.some((v) => v.tag === tag)
+                        ? t("cloud")
+                        : (downloadSize ?? t("Size unavailable"))}
+                    </span>
                   </li>
                 ))}
               </ul>
