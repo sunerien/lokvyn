@@ -4,6 +4,7 @@ import {
   Box,
   Check,
   Copy,
+  History,
   MessageSquare,
   RefreshCw,
   Square,
@@ -15,15 +16,15 @@ import remarkGfm from "remark-gfm";
 import type { Models } from "./App";
 import { Select, TextArea } from "./FormControls";
 import { translate, type Locale } from "./i18n";
+import ChatHistory from "./ChatHistory";
+import { useChatHistory } from "./useChatHistory";
+import type { ChatSummary, Turn } from "./chatStore";
 
-type Turn = {
-  prompt: string;
-  answer: string;
-  status: "pending" | "complete" | "failed" | "stopped";
-  error?: string;
-};
-type Conversation = { draft: string; turns: Turn[] };
-const empty: Conversation = { draft: "", turns: [] };
+type Conversation = { id: string; digest: string | null; turns: Turn[] };
+const noTurns: Turn[] = [];
+function wideWindow() {
+  return window.matchMedia?.("(min-width: 1050px)").matches ?? false;
+}
 
 function errorText(reason: unknown) {
   switch (reason) {
@@ -139,7 +140,10 @@ export default function ChatView({
   const t = (text: string) => translate(locale, text);
   const models = inventory.state === "loaded" ? inventory.models : [];
   const picked = selected ? models.find((m) => m.name === selected) : models[0];
+  const history = useChatHistory(visible);
+  const [showHistory, setShowHistory] = useState(wideWindow);
   const [sessions, setSessions] = useState(new Map<string, Conversation>());
+  const [drafts, setDrafts] = useState(new Map<string, string>());
   const [active, setActive] = useState<{
     id: string;
     name: string;
@@ -150,17 +154,29 @@ export default function ChatView({
   const [attempt, recheck] = useState(0);
   const log = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
-  const name = active?.name ?? picked?.name ?? "";
+  const model = active?.name ?? (selected || picked?.name || "");
+  const session = sessions.get(model);
+  const name = active?.name ?? picked?.name ?? (session ? model : "");
   const digest = active ? active.digest : (picked?.digest ?? null);
   const key = JSON.stringify([name, digest]);
-  const { draft, turns } = sessions.get(key) ?? empty;
+  const draftKey = session?.id ?? key;
+  const draft = drafts.get(draftKey) ?? "";
+  const turns = session?.turns ?? noTurns;
+  const readOnly = !!session && (!picked || session.digest !== digest);
   const checking = check?.key !== key;
   const stale = inventory.state === "loaded" && inventory.stale;
-  const ready = connected && !!name && !checking && !check?.error && !stale;
+  const ready =
+    connected &&
+    !!name &&
+    !checking &&
+    !check?.error &&
+    !stale &&
+    !readOnly &&
+    !history.opening;
   const failedInventory = inventory.state === "error" || stale;
 
   useEffect(() => {
-    if (!visible || !connected || !name || stale) return;
+    if (!visible || !connected || !name || stale || readOnly) return;
     let current = true;
     void invoke("ollama_chat_check", { modelName: name, digest }).then(
       () => {
@@ -173,25 +189,67 @@ export default function ChatView({
     return () => {
       current = false;
     };
-  }, [visible, connected, name, key, digest, attempt, stale]);
+  }, [visible, connected, name, key, digest, attempt, stale, readOnly]);
 
   useLayoutEffect(() => {
     follow.current = true;
-  }, [key, visible]);
+  }, [draftKey, visible, showHistory]);
   useLayoutEffect(() => {
     const node = log.current;
     if (node && follow.current) node.scrollTop = node.scrollHeight;
-  }, [turns, visible, key]);
+  }, [turns, visible, draftKey, showHistory]);
 
-  if (!visible || !connected) return null;
+  if (!visible) return null;
 
-  function update(change: Partial<Conversation>) {
-    setSessions((previous) =>
-      new Map(previous).set(key, {
-        ...(previous.get(key) ?? empty),
-        ...change,
-      }),
+  function setDraft(text: string) {
+    setDrafts((old) => {
+      const next = new Map(old);
+      if (text) next.set(draftKey, text);
+      else next.delete(draftKey);
+      return next;
+    });
+  }
+
+  function newChat() {
+    setSessions((old) => {
+      const next = new Map(old);
+      next.delete(model);
+      return next;
+    });
+    if (!session) setDraft("");
+    if (!picked) select("");
+  }
+
+  async function openChat(chat: ChatSummary) {
+    if (active || history.opening) return;
+    if (chat.id !== session?.id) {
+      const saved = await history.open(chat);
+      if (!saved) return;
+      setSessions((old) =>
+        new Map(old).set(chat.model, {
+          id: chat.id,
+          digest: chat.digest,
+          turns: saved,
+        }),
+      );
+      select(chat.model);
+    }
+    if (!wideWindow()) setShowHistory(false);
+  }
+
+  function forgetChat(id: string | null) {
+    setSessions(
+      (old) =>
+        new Map([...old].filter(([, chat]) => id !== null && chat.id !== id)),
     );
+    setDrafts((old) => {
+      const next = new Map(old);
+      for (const chat of history.entries) {
+        if (id === null || id === chat.id) next.delete(chat.id);
+      }
+      return next;
+    });
+    if (!picked && (id === null || session?.id === id)) select("");
   }
 
   async function send(retry = false) {
@@ -206,15 +264,26 @@ export default function ChatView({
       ]);
     messages.push({ role: "user", content: prompt });
     const id = crypto.randomUUID();
+    const chatId = session?.id ?? crypto.randomUUID();
     select(name);
     setActive({ id, digest, name });
     setStopFailed(false);
     follow.current = true;
     let answer = "";
     function show(status: Turn["status"], error?: string) {
-      update({ turns: [...prior, { prompt, answer, status, error }] });
+      const turns = [...prior, { prompt, answer, status, error }];
+      setSessions((old) =>
+        new Map(old).set(name, { id: chatId, digest, turns }),
+      );
+      if (status !== "pending") {
+        const title = turns[0].prompt.replace(/\s+/g, " ").trim().slice(0, 100);
+        void history.record(
+          { id: chatId, model: name, digest, title, updatedAt: Date.now() },
+          turns,
+        );
+      }
     }
-    if (!retry) update({ draft: "" });
+    if (!retry) setDraft("");
     show("pending");
     const onChunk = new Channel<string>((text) => {
       answer += text;
@@ -254,166 +323,208 @@ export default function ChatView({
     recheck((value) => value + 1);
   }
 
-  const hint = failedInventory
-    ? "Could not load models"
-    : inventory.state === "loading"
-      ? "Loading models..."
-      : !name
-        ? models.length
-          ? "Select an installed model"
-          : "No models installed"
-        : checking
-          ? "Checking model…"
-          : check?.error;
+  const hint = !connected
+    ? "Chat history is available offline."
+    : readOnly
+      ? "The original model is unavailable. This chat is read-only."
+      : failedInventory
+        ? "Could not load models"
+        : inventory.state === "loading"
+          ? "Loading models..."
+          : !name
+            ? models.length
+              ? "Select an installed model"
+              : "No models installed"
+            : checking
+              ? "Checking model…"
+              : check?.error;
   const action = active ? "Stop generating" : "Send message";
   return (
     <section className="chat-view">
-      <div className="section-toolbar">
-        <div className="inline">
-          <Select
-            label={t("Select model")}
-            value={name}
-            onChange={select}
-            disabled={!!active || !models.length}
-            options={models.map((model) => ({
-              value: model.name,
-              label: model.name,
-            }))}
-          />
+      <div className="chat-thread">
+        <div className="section-toolbar">
+          <div className="inline">
+            <Select
+              label={t("Select model")}
+              value={name}
+              onChange={select}
+              disabled={!!active || history.opening || !models.length}
+              options={(!picked && name ? [{ name }, ...models] : models).map(
+                (model) => ({
+                  value: model.name,
+                  label: model.name,
+                }),
+              )}
+            />
+            <button
+              className="icon-button"
+              aria-label={t("Refresh models")}
+              title={t("Refresh models")}
+              disabled={!!active || history.opening || !connected}
+              onClick={reload}
+            >
+              <RefreshCw size={15} />
+            </button>
+          </div>
+          {!showHistory && (
+            <button
+              className="text-button history-toggle"
+              disabled={!!active}
+              aria-label={t("Chat history")}
+              title={t("Chat history")}
+              onClick={() => setShowHistory(true)}
+            >
+              <History size={16} />
+              <span>{t("Chat history")}</span>
+            </button>
+          )}
           <button
-            className="icon-button"
-            aria-label={t("Refresh models")}
-            title={t("Refresh models")}
-            disabled={!!active}
-            onClick={reload}
+            className="text-button"
+            disabled={!!active || history.opening || (!turns.length && !draft)}
+            onClick={newChat}
           >
-            <RefreshCw size={15} />
+            <SquarePen size={15} />
+            {t("New chat")}
           </button>
         </div>
-        <button
-          className="text-button"
-          disabled={!!active || (!turns.length && !draft)}
-          onClick={() => update(empty)}
-        >
-          <SquarePen size={15} />
-          {t("New chat")}
-        </button>
-      </div>
-      <div
-        className="chat-log"
-        role="log"
-        aria-label={t("Conversation")}
-        ref={log}
-        onScroll={(event) => {
-          const node = event.currentTarget;
-          follow.current =
-            node.scrollHeight - node.clientHeight - node.scrollTop < 48;
-        }}
-      >
-        {!turns.length && (
-          <div className="empty-state">
-            <MessageSquare size={36} strokeWidth={1.5} />
-            <h2>{t(hint ?? "Start a conversation")}</h2>
-            <p>
-              {t(
-                ready
-                  ? "Your messages stay on this computer until you close Lokvyn."
-                  : "Choose an installed model that supports text chat.",
-              )}
-            </p>
-            {(!models.length || check?.error) &&
-              inventory.state === "loaded" &&
-              !stale && <button onClick={browse}>{t("Browse models")}</button>}
-            {failedInventory && (
-              <button onClick={reload}>{t("Retry models")}</button>
+        {history.unsaved && (
+          <div role="alert">
+            {t(
+              "Some chats are only in memory. They will be lost when you close Lokvyn.",
             )}
           </div>
         )}
-        {turns.map(({ prompt, answer, status, error }, index) => (
-          <article key={index} className="chat-turn">
-            <p className="chat-prompt" aria-label={t("You")}>
-              {prompt}
-            </p>
-            <div className="chat-author">
-              <Box size={16} />
-              <strong>{name}</strong>
-              {answer && status !== "pending" && (
-                <CopyReply text={answer} locale={locale} />
+        <div
+          className="chat-log"
+          role="log"
+          aria-label={t("Conversation")}
+          ref={log}
+          onScroll={(event) => {
+            const node = event.currentTarget;
+            follow.current =
+              node.scrollHeight - node.clientHeight - node.scrollTop < 48;
+          }}
+        >
+          {!turns.length && (
+            <div className="empty-state">
+              <MessageSquare size={36} strokeWidth={1.5} />
+              <h2>{t(hint ?? "Start a conversation")}</h2>
+              <p>
+                {t(
+                  history.state === "error" || history.unsaved
+                    ? "Chat history is unavailable. Messages may not be saved."
+                    : ready || !connected
+                      ? "Chats are saved on this computer."
+                      : "Choose an installed model that supports text chat.",
+                )}
+              </p>
+              {(!models.length || check?.error) &&
+                inventory.state === "loaded" &&
+                !stale && (
+                  <button onClick={browse}>{t("Browse models")}</button>
+                )}
+              {failedInventory && (
+                <button onClick={reload}>{t("Retry models")}</button>
               )}
             </div>
-            {answer && <MarkdownReply text={answer} />}
-            {status === "pending" && !answer && (
-              <span role="status">{t("Generating…")}</span>
-            )}
-            {(status === "failed" || status === "stopped") && (
-              <div className="chat-notice">
-                <span role="status">{t(error ?? "Generation stopped")}</span>
-                {index === turns.length - 1 && (
-                  <button
-                    className="text-button"
-                    disabled={!ready}
-                    onClick={() => void send(true)}
-                  >
-                    {t("Retry message")}
-                  </button>
+          )}
+          {turns.map(({ prompt, answer, status, error }, index) => (
+            <article key={draftKey + ":" + index} className="chat-turn">
+              <p className="chat-prompt" aria-label={t("You")}>
+                {prompt}
+              </p>
+              <div className="chat-author">
+                <Box size={16} />
+                <strong>{name}</strong>
+                {answer && status !== "pending" && (
+                  <CopyReply text={answer} locale={locale} />
                 )}
               </div>
-            )}
-          </article>
-        ))}
-      </div>
-      {turns.length > 0 && hint && !active && (
-        <div role="status">{t(hint)}</div>
-      )}
-      {active && stopFailed && (
-        <div role="alert">{t("Could not stop generation. Try again.")}</div>
-      )}
-      <div className="composer">
-        <TextArea
-          aria-label={t("Message")}
-          placeholder={t("Message your local model...")}
-          value={draft}
-          rows={3}
-          disabled={!ready}
-          onChange={(event) => {
-            if (!selected) select(name);
-            update({ draft: event.target.value });
-          }}
-          onKeyDown={(event) => {
-            if (
-              event.key !== "Enter" ||
-              event.shiftKey ||
-              event.nativeEvent.isComposing ||
-              event.nativeEvent.keyCode === 229
-            )
-              return;
-            event.preventDefault();
-            if (!event.repeat) void send();
-          }}
-        />
-        <div>
-          <span>
-            {t(
-              active
-                ? "Generating…"
-                : "Enter to send · Shift + Enter for a new line",
-            )}
-          </span>
-          <button
-            className="icon-button primary"
-            aria-label={t(action)}
-            title={t(action)}
-            disabled={!active && (!ready || !draft.trim())}
-            onClick={() => (active ? void stop() : void send())}
-          >
-            {active ? (
-              <Square size={14} fill="currentColor" />
-            ) : (
-              <ArrowUp size={18} />
-            )}
-          </button>
+              {answer && <MarkdownReply text={answer} />}
+              {status === "pending" && !answer && (
+                <span role="status">{t("Generating…")}</span>
+              )}
+              {(status === "failed" || status === "stopped") && (
+                <div className="chat-notice">
+                  <span role="status">{t(error ?? "Generation stopped")}</span>
+                  {index === turns.length - 1 && (
+                    <button
+                      className="text-button"
+                      disabled={!ready}
+                      onClick={() => void send(true)}
+                    >
+                      {t("Retry message")}
+                    </button>
+                  )}
+                </div>
+              )}
+            </article>
+          ))}
+        </div>
+        {turns.length > 0 && hint && !active && (
+          <div role="status">{t(hint)}</div>
+        )}
+        {active && stopFailed && (
+          <div role="alert">{t("Could not stop generation. Try again.")}</div>
+        )}
+        <div className="composer">
+          <TextArea
+            aria-label={t("Message")}
+            placeholder={t("Message your local model...")}
+            value={draft}
+            rows={3}
+            disabled={!ready}
+            onChange={(event) => {
+              if (!selected) select(name);
+              setDraft(event.target.value);
+            }}
+            onKeyDown={(event) => {
+              if (
+                event.key !== "Enter" ||
+                event.shiftKey ||
+                event.nativeEvent.isComposing ||
+                event.nativeEvent.keyCode === 229
+              )
+                return;
+              event.preventDefault();
+              if (!event.repeat) void send();
+            }}
+          />
+          <div>
+            <span>
+              {t(
+                active
+                  ? "Generating…"
+                  : "Enter to send · Shift + Enter for a new line",
+              )}
+            </span>
+            <button
+              className="icon-button primary"
+              aria-label={t(action)}
+              title={t(action)}
+              disabled={!active && (!ready || !draft.trim())}
+              onClick={() => (active ? void stop() : void send())}
+            >
+              {active ? (
+                <Square size={14} fill="currentColor" />
+              ) : (
+                <ArrowUp size={18} />
+              )}
+            </button>
+          </div>
         </div>
       </div>
+      {showHistory && (
+        <ChatHistory
+          history={history}
+          currentId={session?.id}
+          busy={!!active}
+          locale={locale}
+          onClose={() => setShowHistory(false)}
+          onOpen={openChat}
+          onDeleted={forgetChat}
+        />
+      )}
     </section>
   );
 }

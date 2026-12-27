@@ -7,6 +7,7 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { IDBFactory, IDBObjectStore } from "fake-indexeddb";
 import { invoke } from "@tauri-apps/api/core";
 import App from "./App";
 
@@ -28,16 +29,26 @@ type Request = {
   messages: { role: string; content: string }[];
   onChunk: { onmessage: (content: string) => void };
 };
+HTMLDialogElement.prototype.showModal ??= function () {
+  this.open = true;
+};
+HTMLDialogElement.prototype.close ??= function () {
+  this.open = false;
+};
 const requests: Request[] = [];
 let resolve: (answer: string) => void;
 let reject: (error: string) => void;
 let models: string[];
+let digest: string | null;
 beforeEach(() => {
   models = ["alpha:latest", "beta:latest", "embed:latest"];
+  digest = null;
   localStorage.clear();
+  vi.stubGlobal("indexedDB", new IDBFactory());
   vi.mocked(invoke).mockImplementation(async (command, args) => {
     if (command === "ollama_connection") return "1";
-    if (command === "ollama_models") return models.map((name) => ({ name }));
+    if (command === "ollama_models")
+      return models.map((name) => ({ name, digest }));
     if (
       command === "ollama_chat_check" &&
       (args as Request).modelName === "embed:latest"
@@ -58,6 +69,8 @@ afterEach(() => {
   cleanup();
   requests.length = 0;
   vi.clearAllMocks();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 function button(name: string) {
   return screen.getByRole("button", { name });
@@ -228,4 +241,175 @@ it("keeps model HTML, image requests and navigation out of the webview", async (
   expect(log.textContent).toContain("图示");
   expect(log.textContent).toContain("文档");
   expect(log.textContent).not.toContain("javascript:");
+});
+
+async function exchange(prompt: string, response: string) {
+  type(prompt);
+  fireEvent.click(button("Send message"));
+  await act(async () => resolve(response));
+}
+async function historyEntry(title: string) {
+  return screen.findByRole("button", { name: "Open chat " + title });
+}
+
+it("restores separate chats after restart, searches and continues only the chosen thread", async () => {
+  await open();
+  await exchange("Plan a trip", "**Paris**");
+  fireEvent.click(button("New chat"));
+  await exchange("Another topic", "Berlin");
+  expect(requests[1].messages).toEqual([
+    { role: "user", content: "Another topic" },
+  ]);
+  type("unsent draft");
+  cleanup();
+  await open();
+  fireEvent.click(button("Chat history"));
+  await historyEntry("Another topic");
+  fireEvent.change(screen.getByLabelText("Search chats"), {
+    target: { value: "trip" },
+  });
+  expect(
+    screen.queryByRole("button", { name: "Open chat Another topic" }),
+  ).toBeNull();
+  fireEvent.click(await historyEntry("Plan a trip"));
+  expect((await screen.findByText("Paris")).tagName).toBe("STRONG");
+  expect((screen.getByLabelText("Message") as HTMLTextAreaElement).value).toBe(
+    "",
+  );
+  await exchange("When?", "Spring");
+  expect(requests[2].messages).toEqual([
+    { role: "user", content: "Plan a trip" },
+    { role: "assistant", content: "**Paris**" },
+    { role: "user", content: "When?" },
+  ]);
+});
+it("confirms deletion, clears the active context and keeps other chats across restart", async () => {
+  await open();
+  await exchange("Keep me", "first reply");
+  fireEvent.click(button("New chat"));
+  await exchange("Remove me", "second reply");
+  fireEvent.click(button("Chat history"));
+  await historyEntry("Remove me");
+  fireEvent.click(button("Delete chat Remove me"));
+  fireEvent.click(button("Cancel"));
+  fireEvent.click(button("Delete chat Remove me"));
+  fireEvent.click(button("Delete"));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(screen.queryByText("second reply")).toBeNull();
+  fireEvent.click(button("Close chat history"));
+  await exchange("New topic", "fresh reply");
+  expect(requests[2].messages).toHaveLength(1);
+  cleanup();
+  await open();
+  fireEvent.click(button("Chat history"));
+  await historyEntry("Keep me");
+  expect(
+    screen.queryByRole("button", { name: "Open chat Remove me" }),
+  ).toBeNull();
+  fireEvent.click(button("Clear history"));
+  fireEvent.click(button("Delete"));
+  expect(await screen.findByText("No chats yet")).toBeTruthy();
+  cleanup();
+  await open();
+  fireEvent.click(button("Chat history"));
+  expect(await screen.findByText("No chats yet")).toBeTruthy();
+});
+it("keeps history readable after the original model is removed and prevents cross-model sends", async () => {
+  await open();
+  choose("beta:latest");
+  await waitFor(() =>
+    expect(screen.getByLabelText("Message").hasAttribute("disabled")).toBe(
+      false,
+    ),
+  );
+  await exchange("For beta", "Archived answer");
+  cleanup();
+  models = ["alpha:latest"];
+  await open();
+  fireEvent.click(button("Chat history"));
+  fireEvent.click(await historyEntry("For beta"));
+  await screen.findByText("Archived answer");
+  expect(screen.getByLabelText("Message").hasAttribute("disabled")).toBe(true);
+  choose("alpha:latest");
+  await waitFor(() =>
+    expect(screen.getByLabelText("Message").hasAttribute("disabled")).toBe(
+      false,
+    ),
+  );
+  await exchange("For alpha", "New answer");
+  expect(requests[1].messages).toEqual([
+    { role: "user", content: "For alpha" },
+  ]);
+});
+it("keeps chats in memory when local storage is unavailable and warns before exit", async () => {
+  vi.stubGlobal("indexedDB", undefined);
+  await open();
+  await exchange("Offline storage", "Still works");
+  await screen.findByText(
+    "Some chats are only in memory. They will be lost when you close Lokvyn.",
+  );
+  fireEvent.click(button("New chat"));
+  fireEvent.click(button("Chat history"));
+  fireEvent.click(await historyEntry("Offline storage"));
+  expect(await screen.findByText("Still works")).toBeTruthy();
+});
+
+it("does not send an old conversation to a replacement model with the same name", async () => {
+  digest = "a".repeat(64);
+  await open();
+  await exchange("Original model", "Old model reply");
+  cleanup();
+  digest = "b".repeat(64);
+  await open();
+  fireEvent.click(button("Chat history"));
+  fireEvent.click(await historyEntry("Original model"));
+  await screen.findByText(
+    "The original model is unavailable. This chat is read-only.",
+  );
+  expect(screen.getByLabelText("Message").hasAttribute("disabled")).toBe(true);
+  fireEvent.click(button("New chat"));
+  await exchange("New model", "Different reply");
+  expect(requests[1].messages).toEqual([
+    { role: "user", content: "New model" },
+  ]);
+});
+
+it("rolls back the title and keeps the conversation if deleting its messages fails", async () => {
+  await open();
+  await exchange("Keep on failure", "Preserved");
+  fireEvent.click(button("Chat history"));
+  await historyEntry("Keep on failure");
+  const remove = IDBObjectStore.prototype.delete;
+  vi.spyOn(IDBObjectStore.prototype, "delete").mockImplementation(function (
+    this: IDBObjectStore,
+    key,
+  ) {
+    if (this.name === "turns") throw new Error("failed");
+    return remove.call(this, key);
+  });
+  fireEvent.click(button("Delete chat Keep on failure"));
+  fireEvent.click(button("Delete"));
+  await screen.findByText("Could not delete the chat history. Try again.");
+  fireEvent.click(button("Cancel"));
+  cleanup();
+  await open();
+  fireEvent.click(button("Chat history"));
+  fireEvent.click(await historyEntry("Keep on failure"));
+  await screen.findByText("Preserved");
+});
+
+it("keeps an unsent new draft when clearing saved history", async () => {
+  await open();
+  await exchange("First", "hello");
+  fireEvent.click(button("New chat"));
+  type("draft");
+  fireEvent.click(button("Chat history"));
+  await historyEntry("First");
+  fireEvent.click(button("Clear history"));
+  fireEvent.click(button("Delete"));
+  await screen.findByText("No chats yet");
+  fireEvent.click(button("Close chat history"));
+  expect((screen.getByLabelText("Message") as HTMLTextAreaElement).value).toBe(
+    "draft",
+  );
 });

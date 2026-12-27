@@ -896,9 +896,9 @@ describe("desktop workspace", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: "Navigate to Chat" }));
     expect(
-      screen
-        .getByRole("button", { name: "Send message" })
-        .hasAttribute("disabled"),
+      (
+        await screen.findByRole("button", { name: "Send message" })
+      ).hasAttribute("disabled"),
     ).toBe(true);
     fireEvent.click(
       screen.getByRole("button", { name: "Navigate to API access" }),
