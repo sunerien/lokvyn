@@ -7,12 +7,12 @@ use std::{
 use tauri::ipc::Channel;
 use tokio::sync::Notify;
 
-const BASE: &str = "http://127.0.0.1:11434";
+pub(super) const BASE: &str = "http://127.0.0.1:11434";
 const LIMIT: usize = 1024 * 1024;
 type ChatResult<T> = Result<T, &'static str>;
 static ACTIVE: Mutex<Option<(String, Arc<Notify>)>> = Mutex::new(None);
 
-fn check_info(name: &str, info: &Value) -> ChatResult<()> {
+fn check_info(name: &str, info: &Value, capability: &str) -> ChatResult<()> {
     let lower = name.to_ascii_lowercase();
     if lower.ends_with(":cloud")
         || lower.ends_with("-cloud")
@@ -22,14 +22,23 @@ fn check_info(name: &str, info: &Value) -> ChatResult<()> {
         return Err("remote");
     }
     let capabilities = info["capabilities"].as_array().ok_or("unavailable")?;
-    if !capabilities.iter().any(|item| item == "completion") {
+    if !capabilities.iter().any(|item| item == capability) {
         return Err("unsupported");
     }
     Ok(())
 }
 
-// Validate again at send time. The tag can change after the user selects it.
 async fn check_model(base: &str, name: &str, digest: Option<&str>) -> ChatResult<()> {
+    check_local_model(base, name, digest, "completion").await
+}
+
+// Validate again at send time. The tag can change after the user selects it.
+pub(super) async fn check_local_model(
+    base: &str,
+    name: &str,
+    digest: Option<&str>,
+    capability: &str,
+) -> ChatResult<()> {
     if !valid_model_name(name) || name.split('/').any(|s| matches!(s, "" | "." | "..")) {
         return Err("missing");
     }
@@ -41,7 +50,7 @@ async fn check_model(base: &str, name: &str, digest: Option<&str>) -> ChatResult
     if model.digest.as_deref() != digest {
         return Err("changed");
     }
-    check_info(name, &show_model(base, name).await?)
+    check_info(name, &show_model(base, name).await?, capability)
 }
 
 #[tauri::command]
@@ -283,20 +292,21 @@ mod tests {
 
     #[test]
     fn accepts_only_local_completion_models() {
+        let check = |name: &str, info: &Value| check_info(name, info, "completion");
         let text = json!({"capabilities":["completion", "vision"]});
-        assert!(check_info("local:latest", &text).is_ok());
+        assert!(check("local:latest", &text).is_ok());
         assert_eq!(
-            check_info("local:latest", &json!({"capabilities":["embedding"]})),
+            check("local:latest", &json!({"capabilities":["embedding"]})),
             Err("unsupported")
         );
-        assert!(check_info("local:cloud", &text).is_err());
-        assert!(check_info(
+        assert!(check("local:cloud", &text).is_err());
+        assert!(check(
             "alias:latest",
             &json!({"remote_model":"remote","capabilities":["completion"]})
         )
         .is_err());
-        assert!(check_info("alias:latest", &json!({"remote_host":"remote"})).is_err());
-        assert!(check_info("local:latest", &json!({})).is_err());
+        assert!(check("alias:latest", &json!({"remote_host":"remote"})).is_err());
+        assert!(check("local:latest", &json!({})).is_err());
     }
 
     #[test]

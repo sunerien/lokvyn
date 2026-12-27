@@ -8,6 +8,8 @@ New chat starts a separate conversation. Open Chat history to search by title or
 
 Lokvyn saves each turn in the local webview’s IndexedDB when the reply finishes, stops or fails. Chat history survives app restarts in the same profile. Drafts stay in memory. If a write fails, Lokvyn warns that changes are available only for this session. Deletion requires confirmation and cannot be undone. Chat supports local text models only.
 
+In API access, choose Ollama or OpenAI compatible and copy the base URL and model name into your client. List models works without a download. For text chat or embeddings, select a compatible local model and send a test request, or copy the cURL or Python example. Examples include the current input. Test requests do not enter Chat history. Lokvyn does not start a gateway or issue API keys.
+
 Duplicating a model creates another name for the same weights. Renaming copies the model, verifies the new tag against the original digest, then removes the old tag. If the last step fails, both names may remain. Refresh the list before retrying. Unload a model before renaming or deleting it. Deletion requires confirmation.
 
 The application connects only to `127.0.0.1:11434`. When Ollama is installed and the service is not already running, Lokvyn starts `ollama serve` in the background without opening the Ollama GUI. An existing service is reused. If Ollama is unavailable, install it and retry from the application. The address is not configurable.
