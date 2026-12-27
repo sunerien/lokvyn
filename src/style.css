@@ -1848,11 +1848,104 @@ h1 {
   border-top: 1px solid var(--line);
   font-size: 11px;
 }
-.chat-view {
-  gap: 10px;
+.workspace-content > .chat-view {
+  flex: 1;
+  min-height: 0;
+  gap: 14px;
 }
 .chat-view .section-toolbar {
-  justify-content: space-between;
+  flex: none;
+}
+.chat-view .text-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  flex-shrink: 0;
+}
+.chat-log {
+  flex: 1;
+  overflow-y: auto;
+  min-height: 0;
+  overflow-wrap: anywhere;
+}
+.chat-log .empty-state {
+  min-height: 100%;
+}
+.chat-log .empty-state > svg {
+  color: var(--brand);
+}
+.chat-log .empty-state h2 {
+  font-size: 18px;
+}
+.chat-log .empty-state p {
+  font-size: 13px;
+  max-width: 380px;
+}
+.chat-turn,
+.chat-view .composer {
+  width: min(100%, 820px);
+  margin-inline: auto;
+}
+.chat-turn {
+  padding-block: 12px 16px;
+  font-size: 14px;
+  line-height: 1.65;
+}
+.chat-turn p {
+  margin: 0;
+  white-space: pre-wrap;
+  user-select: text;
+}
+.chat-turn .chat-prompt {
+  width: fit-content;
+  margin-left: auto;
+  max-width: 85%;
+  padding: 9px 14px;
+  background: var(--brand-soft);
+  border-radius: 14px 14px 3px 14px;
+}
+.chat-author,
+.chat-notice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 16px 0 5px;
+  min-height: 28px;
+  font-size: 13px;
+}
+.chat-author > svg {
+  color: var(--brand);
+  flex: none;
+}
+.chat-author .text-button {
+  padding: 0 6px;
+  color: var(--muted);
+}
+.chat-author .text-button:hover {
+  color: var(--brand);
+}
+.chat-notice,
+.chat-turn > [role="status"] {
+  color: var(--muted);
+  font-size: 12px;
+}
+.chat-notice {
+  margin: 4px 0 0;
+}
+.chat-view [role="alert"] {
+  color: var(--danger);
+}
+[data-density="compact"] .chat-turn {
+  padding-block: 6px;
+  font-size: 13px;
+}
+[data-density="compact"] .chat-author {
+  margin-top: 8px;
+}
+[data-density="compact"] .composer textarea {
+  height: 48px;
+  min-height: 44px;
 }
 .inline {
   display: inline-flex;
@@ -1861,16 +1954,23 @@ h1 {
   min-width: 0;
 }
 .composer {
-  margin-top: auto;
-  padding: 9px;
-  background: #fff;
-  border: 1px solid var(--line);
-  border-radius: 5px;
+  padding: 10px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+}
+.composer:focus-within {
+  border-color: var(--brand);
+  box-shadow: 0 0 0 3px var(--focus-ring);
+}
+.composer textarea:focus-visible {
+  box-shadow: none;
+  outline: none;
 }
 .composer textarea {
   display: block;
   width: 100%;
   min-height: 60px;
+  max-height: 25vh;
   resize: vertical;
   padding: 4px;
   color: var(--ink);

@@ -1,13 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   ArrowDownToLine,
-  ArrowUp,
   Box,
   Check,
   CircleDashed,
   Download,
   KeyRound,
-  MessageSquare,
   Pause,
   Play,
   Search,
@@ -30,7 +28,7 @@ import {
 import { parseCatalogSizeValues, useHardware } from "./fitEstimate";
 import CatalogModelPage from "./CatalogModelPage";
 import ModelVersionDialog, { type ModelVersion } from "./ModelVersionDialog";
-import { Select, TextArea, TextInput } from "./FormControls";
+import { Select, TextInput } from "./FormControls";
 
 export type Density = "standard" | "compact";
 
@@ -179,8 +177,6 @@ export default function WorkspaceViews({
   installedModels,
   inventoryStale,
   refreshInstalled,
-  chatModel,
-  setChatModel,
   connected,
   locale,
   setLocale,
@@ -212,8 +208,6 @@ export default function WorkspaceViews({
   installedModels: { name: string; digest?: string | null }[];
   inventoryStale: boolean;
   refreshInstalled: () => Promise<void>;
-  chatModel: string;
-  setChatModel: (model: string) => void;
   connected: boolean;
   locale: Locale;
   setLocale: (locale: Locale) => void;
@@ -268,7 +262,6 @@ export default function WorkspaceViews({
   const loadCatalogModelDetailsRef = useRef(loadCatalogModelDetails);
   const loadMoreCatalogRef = useRef(loadMoreCatalog);
   const autoLoadPending = useRef(false);
-  const selectedChat = models.includes(chatModel) ? chatModel : "";
   const selectedApi = models.includes(apiModel) ? apiModel : "";
 
   useEffect(() => {
@@ -1090,47 +1083,6 @@ export default function WorkspaceViews({
         )}
         <div className="view-footnote">
           {t("Downloads are stored and managed by Ollama.")}
-        </div>
-      </section>
-    );
-  if (view === "Chat")
-    return (
-      <section className="chat-view">
-        <div className="section-toolbar">
-          <div className="inline">
-            <MessageSquare size={16} />
-            <ModelSelector
-              models={models}
-              model={selectedChat}
-              setModel={setChatModel}
-              locale={locale}
-            />
-          </div>
-          <span className="preview-label">{t("Not connected")}</span>
-        </div>
-        <div className="empty-state">
-          <MessageSquare size={42} strokeWidth={1.3} />
-          <h2>{selectedChat || t("A conversation, locally.")}</h2>
-          <p>{t("Chat generation is not connected yet.")}</p>
-        </div>
-        <div className="composer">
-          <TextArea
-            aria-label={t("Message")}
-            placeholder={t("Message your local model...")}
-            disabled
-            rows={3}
-          />
-          <div>
-            <span>{t("Local model · Chat pending")}</span>
-            <button
-              className="icon-button primary"
-              aria-label={t("Send message")}
-              title={t("Chat not connected")}
-              disabled
-            >
-              <ArrowUp size={18} />
-            </button>
-          </div>
         </div>
       </section>
     );
