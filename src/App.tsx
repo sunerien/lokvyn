@@ -31,7 +31,6 @@ import ApiAccess from "./ApiAccess";
 import WorkspaceViews, {
   type CatalogModel,
   type DownloadTask,
-  type Density,
   type View,
 } from "./WorkspaceViews";
 import {
@@ -48,13 +47,15 @@ import {
   type InstalledModel,
 } from "./installedInventory";
 import { TextInput } from "./FormControls";
-import { readLocale, saveLocale, translate, type Locale } from "./i18n";
+import SettingsView from "./SettingsView";
+import { usePreferences } from "./preferences";
+import { translate, type Locale } from "./i18n";
 
 const ChatView = lazy(() => import("./ChatView"));
 
-type Connection =
+export type Connection =
   | { state: "connecting" }
-  | { state: "connected"; version: string }
+  | { state: "connected"; version: string; probeMs?: number }
   | { state: "unavailable" };
 export type Models =
   | { state: "loading" }
@@ -143,31 +144,12 @@ function hasModelConfiguration(details: ModelDetails) {
   );
 }
 
-function readDensity(): Density {
-  try {
-    return localStorage.getItem("lokvyn.density") === "compact"
-      ? "compact"
-      : "standard";
-  } catch {
-    return "standard";
-  }
-}
-
 export default function App() {
-  const [density, setDensity] = useState<Density>(readDensity);
-  function changeDensity(next: Density) {
-    setDensity(next);
-    try {
-      localStorage.setItem("lokvyn.density", next);
-    } catch {
-      // The current window can still use the selected density.
-    }
-  }
-
-  const [locale, setLocale] = useState<Locale>(readLocale);
+  const { preferences, update, unsaved } = usePreferences();
+  const { locale, density, runtimeRefresh, autoStart } = preferences;
   const [appVersion, setAppVersion] = useState("");
   const t = (source: string) => translate(locale, source);
-  const [view, setCurrentView] = useState<View>("Installed models");
+  const [view, setCurrentView] = useState<View>(preferences.startPage);
   const [catalogSelection, setCatalogSelection] = useState<CatalogModel | null>(
     null,
   );
@@ -187,12 +169,17 @@ export default function App() {
   }
   const [collapsed, setCollapsed] = useState(false);
   // Load chat on first visit, then keep it mounted for drafts and active replies.
-  const [chatVisited, setChatVisited] = useState(false);
+  const [chatVisited, setChatVisited] = useState(view === "Chat");
   const [chatModel, setChatModel] = useState("");
   const [connection, setConnection] = useState<Connection>({
     state: "connecting",
   });
-  const [attempt, setAttempt] = useState(0);
+  // Changing a preference alone must not restart or stop a running service.
+  const [attempt, setAttempt] = useState({ allowStart: autoStart });
+  function connect(allowStart: boolean) {
+    setConnection({ state: "connecting" });
+    setAttempt({ allowStart });
+  }
   const [models, setModels] = useState<Models>({ state: "loading" });
   const [refresh, setRefresh] = useState(0);
   const [runningModels, setRunningModels] = useState<RunningModels>({
@@ -239,7 +226,6 @@ export default function App() {
   const downloadActions = useRef(new Map<string, "pause" | "cancel">());
 
   useEffect(() => {
-    saveLocale(locale);
     document.documentElement.lang = locale;
   }, [locale]);
 
@@ -260,9 +246,19 @@ export default function App() {
 
   useEffect(() => {
     let active = true;
-    invoke<string>("ollama_connection").then(
+    const started = performance.now();
+    invoke<string>(
+      attempt.allowStart ? "ollama_connection" : "ollama_probe",
+    ).then(
       (version) => {
-        if (active) setConnection({ state: "connected", version });
+        if (active)
+          setConnection({
+            state: "connected",
+            version,
+            probeMs: attempt.allowStart
+              ? undefined
+              : Math.round(performance.now() - started),
+          });
       },
       () => {
         if (active) setConnection({ state: "unavailable" });
@@ -336,18 +332,29 @@ export default function App() {
   }, [connection, queryRunning]);
 
   useEffect(() => {
-    if (!watchingRuntime || connection.state !== "connected" || modelAction)
+    if (
+      !watchingRuntime ||
+      connection.state !== "connected" ||
+      modelAction ||
+      runtimeRefresh === "0"
+    )
       return;
     const poll = () => {
       if (!document.hidden) void queryRunning();
     };
-    const timer = window.setInterval(poll, 5000);
+    const timer = window.setInterval(poll, Number(runtimeRefresh) * 1000);
     document.addEventListener("visibilitychange", poll);
     return () => {
       window.clearInterval(timer);
       document.removeEventListener("visibilitychange", poll);
     };
-  }, [watchingRuntime, connection.state, modelAction, queryRunning]);
+  }, [
+    watchingRuntime,
+    connection.state,
+    modelAction,
+    queryRunning,
+    runtimeRefresh,
+  ]);
 
   const selectedDigest =
     models.state === "loaded"
@@ -1037,31 +1044,42 @@ export default function App() {
         </div>
         <div className={`workspace-body ${inspected ? "with-inspector" : ""}`}>
           <section className="workspace-content" aria-labelledby="title">
-            <div
-              className="connection connection-banner"
-              role="status"
-              aria-live="polite"
-            >
-              {connection.state === "connecting" && (
-                <p>{t("Connecting to Ollama...")}</p>
-              )}
-              {connection.state === "unavailable" && (
-                <>
-                  <p className="unavailable">{t("Ollama is unavailable")}</p>
-                  <p>{t("Check that Ollama is running on this computer.")}</p>
-                </>
-              )}
-            </div>
-            {connection.state === "unavailable" && (
-              <button
-                type="button"
-                onClick={() => {
-                  setConnection({ state: "connecting" });
-                  setAttempt((n) => n + 1);
-                }}
-              >
-                {t("Retry connection")}
-              </button>
+            {view === "Settings" ? (
+              <SettingsView
+                appVersion={appVersion}
+                preferences={preferences}
+                update={update}
+                unsaved={unsaved}
+                connection={connection}
+                connect={connect}
+              />
+            ) : (
+              <>
+                <div
+                  className="connection connection-banner"
+                  role="status"
+                  aria-live="polite"
+                >
+                  {connection.state === "connecting" && (
+                    <p>{t("Connecting to Ollama...")}</p>
+                  )}
+                  {connection.state === "unavailable" && (
+                    <>
+                      <p className="unavailable">
+                        {t("Ollama is unavailable")}
+                      </p>
+                      <p>
+                        {t("Check that Ollama is running on this computer.")}
+                      </p>
+                    </>
+                  )}
+                </div>
+                {connection.state === "unavailable" && (
+                  <button type="button" onClick={() => connect(autoStart)}>
+                    {t("Retry connection")}
+                  </button>
+                )}
+              </>
             )}
             {isModelView && connection.state === "connected" && (
               <div
@@ -1125,7 +1143,12 @@ export default function App() {
                   </span>
                   {watchingRuntime && (
                     <span className="runtime-poll">
-                      {t("Updates every 5 seconds")}
+                      {runtimeRefresh === "0"
+                        ? t("Manual refresh")
+                        : t("Updates every {seconds} seconds").replace(
+                            "{seconds}",
+                            runtimeRefresh,
+                          )}
                     </span>
                   )}
                 </div>
@@ -1410,7 +1433,7 @@ export default function App() {
                 refreshRunning={queryRunning}
               />
             )}
-            {!isModelView && view !== "Chat" && view !== "API access" && (
+            {(view === "Discover" || view === "Downloads") && (
               <WorkspaceViews
                 catalogSelection={catalogSelection}
                 setCatalogSelection={setCatalogSelection}
@@ -1420,10 +1443,6 @@ export default function App() {
                 refreshInstalled={refreshInstalled}
                 connected={connection.state === "connected"}
                 locale={locale}
-                setLocale={setLocale}
-                density={density}
-                onDensityChange={changeDensity}
-                appVersion={appVersion}
                 catalog={catalog}
                 catalogUpdatedAt={catalogUpdatedAt}
                 catalogRefreshError={

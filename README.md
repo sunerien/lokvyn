@@ -12,9 +12,14 @@ In API access, choose Ollama or OpenAI compatible and copy the base URL and mode
 
 Duplicating a model creates another name for the same weights. Renaming copies the model, verifies the new tag against the original digest, then removes the old tag. If the last step fails, both names may remain. Refresh the list before retrying. Unload a model before renaming or deleting it. Deletion requires confirmation.
 
-The application connects only to `127.0.0.1:11434`. When Ollama is installed and the service is not already running, Lokvyn starts `ollama serve` in the background without opening the Ollama GUI. An existing service is reused. If Ollama is unavailable, install it and retry from the application. The address is not configurable.
+The application connects only to `127.0.0.1:11434`. By default, when Ollama is installed and the service is not already running, Lokvyn starts `ollama serve` in the background without opening the Ollama GUI. An existing service is reused. If Ollama is unavailable, install it and retry from the application. The address is not configurable.
 
-In Settings, choose English or Simplified Chinese. The interface updates immediately and remembers the selection on this computer using the webview's local storage. English is the initial default. Model names and Ollama configuration values retain their original content. Settings and the status bar show the application version from Tauri metadata, separately from the connected Ollama server version.
+## Settings
+
+- Choose English or Simplified Chinese and standard or compact spacing. Select the page to open on the next launch. The defaults are English, standard spacing and Installed models.
+- Set the Running models refresh interval to 5, 10 or 30 seconds, or choose Manual to disable polling. Opening the page still refreshes the list.
+- Test the local connection, check the service version and copy the base URL. A connection test only reads the Ollama version. Turn off automatic startup to make launch and retry read-only as well. If Ollama is offline, you can start it once from Settings. Changing the switch leaves a running service alone.
+- Preferences are saved in this webview profile. Restore defaults asks for confirmation and resets only these preferences. It keeps downloaded models and chat history.
 
 ## Development
 

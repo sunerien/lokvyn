@@ -49,7 +49,8 @@ const chinese: Record<string, string> = {
   Memory: "内存占用",
   "GPU memory": "显存占用",
   "Auto-unload": "预计释放时间",
-  "Updates every 5 seconds": "每 5 秒自动刷新",
+  "Updates every {seconds} seconds": "每 {seconds} 秒自动刷新",
+  "Manual refresh": "手动刷新",
   Runtime: "运行状态",
   Loaded: "运行中",
   Load: "加载",
@@ -400,7 +401,29 @@ const chinese: Record<string, string> = {
     "接口返回格式异常，请检查 Ollama 版本。",
   "Request failed. Check Ollama and try again.":
     "请求失败，请检查 Ollama 后重试。",
-  "Local workspace": "本地工作区",
+  "Restore defaults": "恢复默认设置",
+  "Confirm reset": "确认恢复",
+  "Reset preferences to their defaults? Models and chats will be kept.":
+    "确认恢复默认偏好设置？已安装模型和对话记录都会保留。",
+  "Could not save preferences. Changes apply only to this session.":
+    "偏好设置保存失败，更改仅在本次使用期间生效。",
+  "Startup page": "启动页",
+  "Opens the next time you launch Lokvyn.": "下次打开 Lokvyn 时显示的页面。",
+  "Running models refresh": "运行列表刷新频率",
+  "Only while the Running models page is visible.":
+    "仅在查看「运行中的模型」页面时自动刷新。",
+  "{seconds} seconds": "{seconds} 秒",
+  Manual: "手动",
+  "Service status": "服务状态",
+  "Start Ollama": "启动 Ollama",
+  "Test connection": "检测连接",
+  "Last check": "上次检测耗时",
+  "Check that Ollama is installed and running, then test again.":
+    "请确认 Ollama 已安装并正在运行，再次检测连接。",
+  "Local address": "本机地址",
+  "Start Ollama automatically": "自动启动 Ollama",
+  "Start the service if needed when opening Lokvyn. Turning this off leaves running services alone.":
+    "打开 Lokvyn 时，如果服务未运行则自动启动。关闭此项不会停止正在运行的服务。",
   "Page style": "页面风格",
   Standard: "标准",
   Compact: "紧凑",
@@ -410,11 +433,8 @@ const chinese: Record<string, string> = {
   Status: "状态",
   Available: "可用",
   Unavailable: "不可用",
-  "Endpoint configuration": "接口配置",
-  "Read only": "只读",
   Application: "应用",
   "Application version": "应用版本",
-  "Model service": "模型服务",
   Storage: "存储",
   bytes: "字节",
   "Local chat history": "历史对话保存在本机",
@@ -441,20 +461,4 @@ export function translate(locale: Locale, source: string): string {
   return locale === "zh-CN" && Object.hasOwn(chinese, source)
     ? chinese[source]
     : source;
-}
-
-export function readLocale(): Locale {
-  try {
-    return localStorage.getItem("lokvyn.locale") === "zh-CN" ? "zh-CN" : "en";
-  } catch {
-    return "en";
-  }
-}
-
-export function saveLocale(locale: Locale) {
-  try {
-    localStorage.setItem("lokvyn.locale", locale);
-  } catch {
-    // The preference remains usable for this session when storage is unavailable.
-  }
 }
