@@ -137,7 +137,6 @@ const chinese: Record<string, string> = {
   Disconnected: "未连接",
   Version: "服务版本",
   "Local Ollama": "本地 Ollama",
-  "Service available": "服务可用",
   "Ollama library": "Ollama 模型库",
   "Model directory": "模型目录",
   "Model family": "模型系列",
@@ -217,7 +216,6 @@ const chinese: Record<string, string> = {
   Close: "关闭",
   Size: "大小",
   Focus: "适用方向",
-  "Development build": "开发版本",
   "Find your next model": "发现适合你的模型",
   "Explore model families from the Ollama library.":
     "浏览 Ollama 模型库中的模型系列。",
@@ -273,8 +271,6 @@ const chinese: Record<string, string> = {
   "Download a model from Discover to see its progress here.":
     "在“发现模型”中开始下载后，可在这里查看进度。",
   "Download progress": "下载进度",
-  "Downloads are stored and managed by Ollama.":
-    "模型文件由 Ollama 存储和管理。",
   "Retry download": "重试下载",
   downloading: "下载中",
   queued: "排队中",
@@ -308,7 +304,6 @@ const chinese: Record<string, string> = {
   Conversation: "对话内容",
   You: "你",
   "Checking model…": "正在检查模型…",
-  "Chats are saved on this computer.": "对话记录保存在本机。",
   "Chat history is unavailable. Messages may not be saved.":
     "本机存储异常，对话可能无法保存。",
   "Chat history": "历史对话",
@@ -382,7 +377,6 @@ const chinese: Record<string, string> = {
   "Input text": "输入文本",
   "Send request": "发送请求",
   "Sending…": "发送中…",
-  "No model required.": "无需加载模型。",
   "Tests are not saved in Chat.": "测试内容不会保存到对话历史。",
   "Code example": "调用示例",
   "Enter text to generate an example.": "输入文本后即可查看调用示例。",
@@ -407,10 +401,7 @@ const chinese: Record<string, string> = {
   "Could not save preferences. Changes apply only to this session.":
     "偏好设置保存失败，更改仅在本次使用期间生效。",
   "Startup page": "启动页",
-  "Opens the next time you launch Lokvyn.": "下次打开 Lokvyn 时显示的页面。",
   "Running models refresh": "运行列表刷新频率",
-  "Only while the Running models page is visible.":
-    "仅在查看「运行中的模型」页面时自动刷新。",
   "{seconds} seconds": "{seconds} 秒",
   Manual: "手动",
   "Service status": "服务状态",

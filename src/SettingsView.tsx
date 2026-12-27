@@ -137,10 +137,7 @@ export default function SettingsView({
           </div>
         </div>
         <div className="preference-row">
-          <span>
-            {t("Startup page")}
-            <small>{t("Opens the next time you launch Lokvyn.")}</small>
-          </span>
+          <span>{t("Startup page")}</span>
           <Select
             label={t("Startup page")}
             value={startPage}
@@ -151,10 +148,7 @@ export default function SettingsView({
           />
         </div>
         <div className="preference-row">
-          <span>
-            {t("Running models refresh")}
-            <small>{t("Only while the Running models page is visible.")}</small>
-          </span>
+          <span>{t("Running models refresh")}</span>
           <Select
             label={t("Running models refresh")}
             value={runtimeRefresh}
@@ -227,20 +221,15 @@ export default function SettingsView({
           </div>
         </div>
         <div className="preference-row">
-          <span>
-            {t("Start Ollama automatically")}
-            <small id="auto-start-hint">
-              {t(
-                "Start the service if needed when opening Lokvyn. Turning this off leaves running services alone.",
-              )}
-            </small>
-          </span>
+          <span>{t("Start Ollama automatically")}</span>
           <button
             type="button"
             role="switch"
             className="text-button settings-toggle"
             aria-label={t("Start Ollama automatically")}
-            aria-describedby="auto-start-hint"
+            title={t(
+              "Start the service if needed when opening Lokvyn. Turning this off leaves running services alone.",
+            )}
             aria-checked={autoStart}
             onClick={() => update({ autoStart: !autoStart })}
           />

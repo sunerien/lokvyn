@@ -409,15 +409,18 @@ export default function ChatView({
             <div className="empty-state">
               <MessageSquare size={36} strokeWidth={1.5} />
               <h2>{t(hint ?? "Start a conversation")}</h2>
-              <p>
-                {t(
-                  history.state === "error" || history.unsaved
-                    ? "Chat history is unavailable. Messages may not be saved."
-                    : ready || !connected
-                      ? "Chats are saved on this computer."
-                      : "Choose an installed model that supports text chat.",
-                )}
-              </p>
+              {history.state === "error" || history.unsaved ? (
+                <p>
+                  {t("Chat history is unavailable. Messages may not be saved.")}
+                </p>
+              ) : (
+                !ready &&
+                connected && (
+                  <p>
+                    {t("Choose an installed model that supports text chat.")}
+                  </p>
+                )
+              )}
               {(!models.length || check?.error) &&
                 inventory.state === "loaded" &&
                 !stale && (
@@ -470,6 +473,7 @@ export default function ChatView({
         <div className="composer">
           <TextArea
             aria-label={t("Message")}
+            title={t("Enter to send · Shift + Enter for a new line")}
             placeholder={t("Message your local model...")}
             value={draft}
             rows={3}
@@ -490,28 +494,19 @@ export default function ChatView({
               if (!event.repeat) void send();
             }}
           />
-          <div>
-            <span>
-              {t(
-                active
-                  ? "Generating…"
-                  : "Enter to send · Shift + Enter for a new line",
-              )}
-            </span>
-            <button
-              className="icon-button primary"
-              aria-label={t(action)}
-              title={t(action)}
-              disabled={!active && (!ready || !draft.trim())}
-              onClick={() => (active ? void stop() : void send())}
-            >
-              {active ? (
-                <Square size={14} fill="currentColor" />
-              ) : (
-                <ArrowUp size={18} />
-              )}
-            </button>
-          </div>
+          <button
+            className="icon-button primary"
+            aria-label={t(action)}
+            title={t(action)}
+            disabled={!active && (!ready || !draft.trim())}
+            onClick={() => (active ? void stop() : void send())}
+          >
+            {active ? (
+              <Square size={14} fill="currentColor" />
+            ) : (
+              <ArrowUp size={18} />
+            )}
+          </button>
         </div>
       </div>
       {showHistory && (

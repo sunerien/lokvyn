@@ -1034,9 +1034,6 @@ export default function WorkspaceViews({
             })}
           </ul>
         )}
-        <div className="view-footnote">
-          {t("Downloads are stored and managed by Ollama.")}
-        </div>
       </section>
     );
   return null;
