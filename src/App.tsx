@@ -913,10 +913,6 @@ export default function App() {
       data-density={density}
     >
       <header className="topbar">
-        <div className="brand">
-          <strong>Lokvyn</strong>
-          <span className="brand-tag">{t("LOCAL AI")}</span>
-        </div>
         <div className="topbar-context">
           <button
             className="icon-button"

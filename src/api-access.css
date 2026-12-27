@@ -32,7 +32,8 @@
   color: var(--subtle);
 }
 .api-switch {
-  background: var(--chrome);
+  background: var(--surface);
+  border: 1px solid var(--line);
   border-radius: 6px;
   padding: 3px;
   gap: 2px;
@@ -51,13 +52,12 @@
 }
 .api-switch [aria-pressed="true"] {
   color: var(--brand-dark);
-  background: var(--surface);
-  box-shadow: 0 1px 3px rgb(20 42 80 / 13%);
+  font-weight: 700;
 }
 .api-address,
 .api-code,
 .api-result:not(:empty) {
-  background: var(--surface-muted);
+  background: var(--surface);
   border: 1px solid var(--line);
   border-radius: 7px;
 }
@@ -161,7 +161,6 @@
 }
 .api-result:not(:empty) {
   padding: var(--api-gap);
-  background: var(--surface);
 }
 .api-result p {
   margin: 0;

@@ -15,7 +15,6 @@
   --line-strong: #d3d9e3;
   --surface: #fff;
   --surface-muted: #f4f6fa;
-  --chrome: #f0f3f8;
   --canvas: #fff;
   --brand: #1677ff;
   --brand-dark: #0b5bd3;
@@ -83,24 +82,8 @@ button:disabled {
   align-items: center;
   gap: 18px;
   padding: 0 18px;
-  background: var(--chrome);
+  background: var(--surface);
   border-bottom: 1px solid var(--line);
-}
-.brand {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  width: 188px;
-  flex: 0 0 188px;
-}
-.brand strong {
-  font-size: 15px;
-}
-.brand-tag {
-  color: var(--muted);
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0;
 }
 .topbar-context {
   display: flex;
@@ -147,7 +130,7 @@ button:disabled {
   flex-direction: column;
   min-height: 0;
   padding: 16px 12px 12px;
-  background: var(--chrome);
+  background: var(--surface);
   border-right: 1px solid var(--line);
 }
 .sidebar nav {
@@ -180,18 +163,15 @@ button:disabled {
   font-size: 13px;
 }
 .nav-item:hover {
-  color: var(--ink);
-  background: rgb(255 255 255 / 60%);
+  color: var(--brand-dark);
 }
 .nav-item.active {
   color: var(--ink);
-  background: var(--surface);
-  border-color: var(--line-strong);
-  box-shadow: 0 1px 2px rgb(16 32 64 / 6%);
-  font-weight: 600;
+  font-weight: 700;
 }
 .nav-item.active > svg {
   color: var(--brand);
+  stroke-width: 2.5;
 }
 .nav-item.active small {
   color: var(--subtle);
@@ -462,7 +442,7 @@ h1 {
   gap: 8px;
   padding: 9px 10px;
   color: var(--muted);
-  background: var(--surface-muted);
+  background: var(--surface);
   border-top: 1px solid var(--line);
   border-bottom: 1px solid var(--line);
   font-size: 11px;
@@ -475,10 +455,6 @@ h1 {
 }
 .model-list li {
   border-bottom: 1px solid var(--line);
-}
-.model-list li.selected {
-  background: var(--brand-soft);
-  box-shadow: inset 3px 0 var(--brand);
 }
 .model-row {
   display: grid;
@@ -511,7 +487,7 @@ h1 {
   min-width: 0;
   overflow-wrap: anywhere;
   font-size: 13px;
-  font-weight: 600;
+  font-weight: 500;
   color: var(--link);
 }
 .model-name svg {
@@ -753,7 +729,7 @@ h1 {
   min-width: 0;
   padding: 0 12px;
   color: var(--muted);
-  background: var(--chrome);
+  background: var(--surface);
   border-top: 1px solid var(--line);
   font-size: 11px;
 }
@@ -1005,7 +981,8 @@ h1 {
 }
 .model-directory thead {
   color: var(--subtle);
-  background: var(--surface-muted);
+  background: var(--surface);
+  border-top: 1px solid var(--line);
 }
 .model-directory th,
 .model-directory td {
@@ -1435,7 +1412,8 @@ h1 {
   position: sticky;
   top: 0;
   color: var(--subtle);
-  background: var(--surface-muted);
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
   font-size: 12px;
   font-weight: 600;
 }
@@ -1450,11 +1428,12 @@ h1 {
 .version-row:last-child {
   border-bottom: 0;
 }
-.version-row:hover {
+.version-row:not(:has(:checked)):hover {
   background: var(--surface-muted);
 }
-.version-row:has(:checked) {
-  background: var(--brand-soft);
+.version-row:has(:checked) .version-tag strong {
+  font-weight: 700;
+  color: var(--brand-dark);
 }
 .version-row:has(:disabled) {
   color: var(--muted);
@@ -1474,7 +1453,7 @@ h1 {
   gap: 5px 8px;
 }
 .version-tag strong {
-  font-weight: 600;
+  font-weight: 500;
 }
 .version-default {
   padding: 2px 6px;
@@ -1959,9 +1938,6 @@ h1 {
   padding: 0.4em 0.8em;
   text-align: inherit;
 }
-.chat-table th {
-  background: var(--surface-muted);
-}
 .chat-table td {
   border-top: 1px solid var(--line);
 }
@@ -2177,7 +2153,7 @@ h1 {
   grid-template-columns: 1fr 1fr;
   gap: 3px;
   padding: 3px;
-  background: var(--chrome);
+  background: var(--surface);
   border: 1px solid var(--line);
   border-radius: 7px;
 }
@@ -2208,10 +2184,7 @@ h1 {
 }
 .density-switch label:has(:checked) {
   color: var(--brand-dark);
-  background: var(--surface);
-  border-color: var(--line-strong);
-  box-shadow: 0 1px 2px rgb(16 32 64 / 8%);
-  font-weight: 600;
+  font-weight: 700;
 }
 .density-switch label:has(:focus-visible) {
   outline: 2px solid var(--brand);
@@ -2229,9 +2202,6 @@ h1 {
 
 .sidebar-collapsed {
   grid-template-columns: 60px minmax(0, 1fr);
-}
-.sidebar-collapsed .brand {
-  display: none;
 }
 .sidebar-collapsed .nav-item > span,
 .sidebar-collapsed .nav-item small,
@@ -2285,10 +2255,6 @@ h1 {
   .app-shell {
     grid-template-columns: 190px minmax(0, 1fr);
   }
-  .brand {
-    width: 154px;
-    flex-basis: 154px;
-  }
   .workspace-body.with-inspector {
     display: flex;
     flex-direction: column;
@@ -2334,9 +2300,6 @@ h1 {
   .topbar {
     gap: 8px;
     padding: 0 8px;
-  }
-  .brand {
-    display: none;
   }
   .topbar-context {
     gap: 6px;

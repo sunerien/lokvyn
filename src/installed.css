@@ -32,9 +32,12 @@
   font-size: 13px;
   color: var(--ink);
 }
-.installed-models .model-select:hover .model-name,
-.installed-models .selected .model-name {
+.model-select:hover .model-name,
+.model-select[aria-pressed="true"] .model-name {
   color: var(--brand-dark);
+}
+.model-select[aria-pressed="true"] .model-name {
+  font-weight: 700;
 }
 .inventory-identity {
   min-width: 0;

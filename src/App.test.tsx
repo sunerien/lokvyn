@@ -715,6 +715,18 @@ describe("model details", () => {
 });
 
 describe("desktop workspace", () => {
+  it("keeps the header free of branding with the sidebar open or collapsed", async () => {
+    render(<App />);
+    await screen.findByText("Connected");
+    const header = within(screen.getByRole("banner"));
+    for (const name of ["Collapse sidebar", "Expand sidebar"]) {
+      expect(header.queryByRole("img")).toBeNull();
+      expect(header.queryByText(/Lokvyn|LOCAL AI/)).toBeNull();
+      expect(header.getByText("Installed models")).toBeTruthy();
+      fireEvent.click(header.getByRole("button", { name }));
+    }
+  });
+
   it("navigates every workspace without pretending deferred services are active", async () => {
     render(<App />);
     await screen.findByText("Connected");

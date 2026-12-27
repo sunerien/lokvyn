@@ -4,7 +4,6 @@ const chinese: Record<string, string> = {
   MODELS: "模型",
   WORKSPACE: "工作区",
   APPLICATION: "应用",
-  "LOCAL AI": "本地 AI",
   Discover: "发现模型",
   "Installed models": "已安装模型",
   "Running models": "运行中的模型",
