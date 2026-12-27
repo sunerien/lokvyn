@@ -1,6 +1,13 @@
 import { invoke } from "@tauri-apps/api/core";
 import { getVersion } from "@tauri-apps/api/app";
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { listen } from "@tauri-apps/api/event";
 import {
   Activity,
@@ -32,7 +39,6 @@ import {
   writeCatalogPage,
   writeModelDetails,
 } from "./catalogCache";
-import ChatView from "./ChatView";
 import ModelManagement from "./ModelManagement";
 import { InstalledFilters } from "./InstalledModels";
 import {
@@ -42,6 +48,8 @@ import {
 } from "./installedInventory";
 import { TextInput } from "./FormControls";
 import { readLocale, saveLocale, translate, type Locale } from "./i18n";
+
+const ChatView = lazy(() => import("./ChatView"));
 
 type Connection =
   | { state: "connecting" }
@@ -177,6 +185,8 @@ export default function App() {
     setFilters((current) => ({ ...current, runtime: "all" }));
   }
   const [collapsed, setCollapsed] = useState(false);
+  // Load chat on first visit, then keep it mounted for drafts and active replies.
+  const [chatVisited, setChatVisited] = useState(false);
   const [chatModel, setChatModel] = useState("");
   const [connection, setConnection] = useState<Connection>({
     state: "connecting",
@@ -305,6 +315,7 @@ export default function App() {
   }, []);
 
   function setView(next: View) {
+    if (next === "Chat") setChatVisited(true);
     setCatalogSelection(null);
     if (
       next === "Running models" &&
@@ -1369,17 +1380,25 @@ export default function App() {
                 )}
               </div>
             )}
-            <ChatView
-              visible={view === "Chat"}
-              connected={connection.state === "connected"}
-              inventory={models}
-              selected={chatModel}
-              select={setChatModel}
-              locale={locale}
-              browse={() => setView("Discover")}
-              refresh={refreshInstalled}
-              refreshRunning={queryRunning}
-            />
+            {chatVisited && (
+              <Suspense
+                fallback={
+                  view === "Chat" ? <p role="status">{t("Loading…")}</p> : null
+                }
+              >
+                <ChatView
+                  visible={view === "Chat"}
+                  connected={connection.state === "connected"}
+                  inventory={models}
+                  selected={chatModel}
+                  select={setChatModel}
+                  locale={locale}
+                  browse={() => setView("Discover")}
+                  refresh={refreshInstalled}
+                  refreshRunning={queryRunning}
+                />
+              </Suspense>
+            )}
             {!isModelView && view !== "Chat" && (
               <WorkspaceViews
                 catalogSelection={catalogSelection}

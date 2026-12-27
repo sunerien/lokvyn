@@ -1234,7 +1234,7 @@ export default function WorkspaceViews({
           </div>
           <div>
             <dt>{t("Storage")}</dt>
-            <dd>{t("No saved conversations or keys")}</dd>
+            <dd>{t("Local chat history")}</dd>
           </div>
         </dl>
       </div>

@@ -19,7 +19,7 @@ the list. No sample data is substituted for actual installed models.
 | Installed models | Live list, search, inspector, configuration, load/unload | Pull, copy and delete; rename must define copy/delete partial-failure behavior |
 | Running models | Live `/api/ps` list and unload controls | Polling and keep-alive controls |
 | Downloads | Inactive queue | `/api/pull` progress, cancellation, retry and partial downloads |
-| Chat | Local model selector, streaming text, stop, retry and copy | Conversations stay in memory for this session. Persistent history is deferred. |
+| Chat | Local streaming chat, searchable history, resume and confirmed deletion | History stays in the local webview profile. Drafts last for the current session. |
 | API access | Model selector and disabled key controls | Local gateway authentication, secret storage, binding and revocation; no gateway exists yet |
 | Settings | Read-only local connection and application information | Endpoint/appearance preferences only after separate design |
 

@@ -308,8 +308,33 @@ const chinese: Record<string, string> = {
   Conversation: "对话内容",
   You: "你",
   "Checking model…": "正在检查模型…",
-  "Your messages stay on this computer until you close Lokvyn.":
-    "对话仅保留在本机，关闭 Lokvyn 后清除。",
+  "Chats are saved on this computer.": "对话记录保存在本机。",
+  "Chat history is unavailable. Messages may not be saved.":
+    "本机存储异常，对话可能无法保存。",
+  "Chat history": "历史对话",
+  "Close chat history": "收起历史对话",
+  "Search chats": "搜索对话",
+  "Search by title or model": "搜索标题或模型",
+  "Open chat": "打开对话",
+  "Delete chat": "删除对话",
+  "Clear history": "清空历史对话",
+  "Delete this chat from this computer? This cannot be undone.":
+    "确认从本机删除这段对话？删除后无法恢复。",
+  "Delete all chats for every model on this computer? This cannot be undone.":
+    "确认清空本机所有模型的历史对话？清空后无法恢复。",
+  "Could not delete the chat history. Try again.": "删除失败，请重试。",
+  "Could not load chat history.": "无法加载历史对话。",
+  "Could not open this chat. Try again.": "无法打开这段对话，请重试。",
+  "Some chats are only in memory. They will be lost when you close Lokvyn.":
+    "部分对话未能保存到本机，关闭 Lokvyn 后将丢失。",
+  "The original model is unavailable. This chat is read-only.":
+    "原模型已移除或更换，此对话仅供查看。",
+  "Chat history is available offline.": "离线时仍可查看历史对话。",
+  "No chats yet": "暂无历史对话",
+  "No matching chats": "没有匹配的对话",
+  "Loading…": "正在加载…",
+  Unsaved: "未保存",
+  Retry: "重试",
   "Choose an installed model that supports text chat.":
     "请选择支持文字对话的本地模型。",
   "This model does not support text chat.": "此模型不支持文字对话。",
@@ -369,7 +394,7 @@ const chinese: Record<string, string> = {
   "Model service": "模型服务",
   Storage: "存储",
   bytes: "字节",
-  "No saved conversations or keys": "尚无已保存的对话或密钥",
+  "Local chat history": "历史对话保存在本机",
   Language: "语言",
   English: "English",
   "Simplified Chinese": "简体中文",

@@ -6,7 +6,7 @@
 
 The current application can detect a local Ollama service, list installed models, refresh the list, display selected model metadata and read-only configuration, and load or unload installed models in memory. Loaded state comes from Ollama's running-model list and can change outside the app or after Ollama's keep-alive timeout.
 
-The application connects to Ollama at `127.0.0.1:11434`. Chat uses installed local models with text completion support. Conversations and drafts live in webview memory and are scoped to a model name and digest. Lokvyn clears them on exit. Persistent chat history, other model services and configurable service addresses remain outside this implementation.
+The application connects to Ollama at `127.0.0.1:11434`. Chat uses installed local models with text completion support. Conversations are scoped to a model name and digest. If the original model is unavailable, saved messages remain readable offline. Drafts live in memory until exit. Other model services and configurable service addresses remain outside this implementation.
 
 The MVP target is macOS, matching the documented development and CI environment. Windows and Linux are not MVP targets. The MVP is a developer-run desktop application; installers, signing, and public distribution are deferred until there is a concrete release requirement.
 
@@ -16,7 +16,7 @@ The MVP target is macOS, matching the documented development and CI environment.
 | --- | --- | --- |
 | Desktop shell | Tauri 2 with Rust | Provides the native window and a Rust-owned local-service request boundary. |
 | User interface | React and TypeScript | Owns presentation, navigation, and transient loading, success, empty, and error states. |
-| Persistence | Webview local storage for language only | The `lokvyn.locale` preference survives restarts. Ollama data remains live; no database, conversations, or credentials are stored. If storage is unavailable, the selection lasts for the current session. |
+| Persistence | Webview local storage for preferences and IndexedDB for chat history and catalog data | A separate chat database keeps history independent of catalog cache expiry. The list loads summaries, and opening a conversation reads its turns. |
 | Build and checks | npm, Vite, TypeScript, Vitest, Cargo | Lockfiles and macOS CI are in place; the documented commands are listed in the README. |
 
 These are the choices reflected by the merged implementation and the selected MVP boundary. Changes to product scope or target platforms require a separate review.
@@ -40,7 +40,7 @@ The Rust client disables proxy use and redirects, uses a three-second request ti
 - No Ollama request is made directly from the webview. The Rust layer validates service data, disables redirects and proxies, applies time and response-size bounds, and returns only the fields required by the UI.
 - The current Tauri configuration declares a restrictive content security policy. Any new webview capability or network destination must be justified and covered by review and tests.
 - Model names and service responses are untrusted input. Do not log model content, credentials, or sensitive user data. The current application does not add telemetry or send data to third parties.
-- Lokvyn does not persist chat messages or include them in error reports. Chat limits the combined input text and the reply to 1 MiB each.
+- Lokvyn stores chat summaries and messages in the local webview profile without application-level encryption. Writes and confirmed deletions use one transaction for both stores. Errors exclude message contents. Chat limits the combined input text and the reply to 1 MiB each.
 
 ## Validation Strategy
 
@@ -59,7 +59,7 @@ The original MVP proposal predates the current chat and model management feature
 - **Excluded:** chat, model download or deletion, conversation history, settings persistence, configurable or remote Ollama addresses, other model services, and a generic provider framework.
 - **Target:** macOS for MVP development and validation. This is not a claim of Windows or Linux support.
 - **Distribution:** run from the documented development workflow. Installers, code signing, and public distribution are deferred.
-- **Storage:** no database. Current views use live service responses and transient UI state.
+- **Storage:** the original proposal relied on transient UI state. See the current persistence choices above.
 - **Network boundary:** Rust makes bounded requests to `127.0.0.1:11434`; do not add remote targets or address overrides without a new product and security review.
 
 ## Remaining Validation

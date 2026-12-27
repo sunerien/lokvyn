@@ -4,7 +4,9 @@ Lokvyn is a desktop GUI for local Ollama. You can discover and download models, 
 
 Open a model in Chat or select one from the Chat toolbar. Chat supports installed local models that report text completion capability. Press Enter to send, or Shift + Enter for a new line. Replies render Markdown as they stream, including lists, headings, quotes, code blocks and tables. Copying a reply preserves the original Markdown. Links and image descriptions appear as text without loading external content. You can stop generation, retry an interrupted reply, or copy a response. Only completed turns are sent with your next message.
 
-Lokvyn keeps one conversation and draft per model in memory while you navigate. New chat clears the selected conversation and draft. Closing the app clears all conversations. Chat requires a local model and does not support cloud models or attachments.
+New chat starts a separate conversation. Open Chat history to search by title or model, continue a conversation, delete one chat or clear all chats. Each title comes from the first prompt. A chat is read-only when the original model is missing or its digest has changed. You can also read history while Ollama is offline.
+
+Lokvyn saves each turn in the local webview’s IndexedDB when the reply finishes, stops or fails. Chat history survives app restarts in the same profile. Drafts stay in memory. If a write fails, Lokvyn warns that changes are available only for this session. Deletion requires confirmation and cannot be undone. Chat supports local text models only.
 
 Duplicating a model creates another name for the same weights. Renaming copies the model, verifies the new tag against the original digest, then removes the old tag. If the last step fails, both names may remain. Refresh the list before retrying. Unload a model before renaming or deleting it. Deletion requires confirmation.
 
