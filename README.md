@@ -1,4 +1,4 @@
-# Lokvyn
+# <img src="src-tauri/icons/128x128.png" alt="" width="40" height="40" align="center" /> Lokvyn
 
 Lokvyn is a desktop GUI for local Ollama. You can discover and download models, search installed models by name, parameter count or quantization, and filter by running status. A single refresh updates both the installed list and the running status. Select a model to inspect its metadata and configuration, load or unload it, or manage its local name.
 

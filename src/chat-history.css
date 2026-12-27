@@ -69,11 +69,8 @@
   padding-right: 4px;
   border-radius: 6px;
 }
-.history-scroll li:hover {
+.history-scroll li:not(.selected):hover {
   background: var(--surface-muted);
-}
-.history-scroll li.selected {
-  background: var(--brand-soft);
 }
 .chat-history .text-button.history-entry {
   display: grid;
@@ -93,7 +90,7 @@
   font-weight: 500;
 }
 .selected .history-entry strong {
-  font-weight: 600;
+  font-weight: 700;
   color: var(--brand-dark);
 }
 .history-entry small {
