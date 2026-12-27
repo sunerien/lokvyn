@@ -22,7 +22,6 @@ import {
   Play,
   RefreshCw,
   Search,
-  Server,
   Settings,
   Square,
   X,
@@ -887,6 +886,18 @@ export default function App() {
   const activeDownloads = downloads.filter(
     (task) => task.state === "queued" || task.state === "downloading",
   ).length;
+  const connected = connection.state === "connected";
+  const navCounts: Partial<Record<View, number>> = {
+    "Installed models":
+      connected && models.state === "loaded" && !models.stale
+        ? models.models.length
+        : undefined,
+    "Running models":
+      connected && runningModels.state === "loaded"
+        ? runningModels.models.length
+        : undefined,
+    Downloads: activeDownloads || undefined,
+  };
   const navGroups = [
     {
       label: "MODELS",
@@ -943,90 +954,43 @@ export default function App() {
       <aside className="sidebar">
         <nav aria-label={t("Main navigation")}>
           {navGroups.map((group) => (
-            <div className="nav-group" key={group.label}>
-              <p className="nav-label">{t(group.label)}</p>
-              {group.items.map(({ name, icon: Icon }) => (
-                <button
-                  key={name}
-                  aria-label={t("Navigate to {view}").replace(
-                    "{view}",
-                    t(name),
-                  )}
-                  aria-current={view === name ? "page" : undefined}
-                  title={t(name)}
-                  className={`nav-item ${view === name ? "active" : ""}`}
-                  onClick={() => {
-                    setView(name);
-                    setSearch("");
-                  }}
-                >
-                  <Icon size={18} />
-                  <span>{t(name)}</span>
-                  {name === "Installed models" && models.state === "loaded" && (
-                    <small>{models.models.length}</small>
-                  )}
-                  {name === "Downloads" && activeDownloads > 0 && (
-                    <small>{activeDownloads}</small>
-                  )}
-                  {name === "Running models" &&
-                    runningModels.state === "loaded" && (
-                      <small>{runningModels.models.length}</small>
+            <div
+              className="nav-group"
+              key={group.label}
+              role="group"
+              aria-label={t(group.label)}
+            >
+              {group.items.map(({ name, icon: Icon }) => {
+                const count = navCounts[name];
+                const countId =
+                  count === undefined
+                    ? undefined
+                    : `nav-count-${name.replaceAll(" ", "-")}`;
+                return (
+                  <button
+                    key={name}
+                    aria-label={t("Navigate to {view}").replace(
+                      "{view}",
+                      t(name),
                     )}
-                </button>
-              ))}
+                    aria-current={view === name ? "page" : undefined}
+                    aria-describedby={countId}
+                    title={t(name)}
+                    className={`nav-item ${view === name ? "active" : ""}`}
+                    onClick={() => {
+                      setView(name);
+                      setSearch("");
+                    }}
+                  >
+                    <Icon size={18} />
+                    <span>{t(name)}</span>
+                    {count !== undefined && <small id={countId}>{count}</small>}
+                  </button>
+                );
+              })}
             </div>
           ))}
         </nav>
-        <section className="sidebar-service" aria-label={t("Local Ollama")}>
-          <div className="service-heading">
-            <Server size={17} />
-            <strong>{t("Local Ollama")}</strong>
-            <i
-              className={`status-dot ${connection.state === "connected" ? "online" : ""}`}
-            />
-          </div>
-          <div className="service-summary">
-            <code>127.0.0.1:11434</code>
-            <p>
-              {t(
-                connection.state === "connected"
-                  ? "Service available"
-                  : connection.state === "connecting"
-                    ? "Connecting"
-                    : "Unavailable",
-              )}
-            </p>
-            <dl>
-              <div>
-                <dt>{t("Installed models")}</dt>
-                <dd aria-label={t("Installed models")}>
-                  {connection.state === "connected" && models.state === "loaded"
-                    ? models.models.length
-                    : t(
-                        connection.state === "unavailable" ||
-                          models.state === "error"
-                          ? "Unavailable"
-                          : "Loading",
-                      )}
-                </dd>
-              </div>
-              <div>
-                <dt>{t("Running models")}</dt>
-                <dd aria-label={t("Running models")}>
-                  {connection.state === "connected" &&
-                  runningModels.state === "loaded"
-                    ? runningModels.models.length
-                    : t(
-                        connection.state === "unavailable" ||
-                          runningModels.state === "error"
-                          ? "Unavailable"
-                          : "Loading",
-                      )}
-                </dd>
-              </div>
-            </dl>
-          </div>
-        </section>
       </aside>
       <main className="main-workspace">
         <div className="workspace-heading">
@@ -1677,11 +1641,6 @@ export default function App() {
           ) : (
             t("Disconnected")
           )}
-        </span>
-        <span className="footer-end">
-          <Server size={13} />
-          {t("Local Ollama")}
-          <span className="development-label">{t("Development build")}</span>
         </span>
       </footer>
     </div>

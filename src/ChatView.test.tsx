@@ -97,6 +97,8 @@ function choose(name: string) {
 it("streams text, respects IME and newlines, and keeps separate model context across navigation", async () => {
   await open();
   const input = type("hello");
+  expect(screen.queryByText(/Enter to send/)).toBeNull();
+  expect(input.getAttribute("title")).toContain("Shift + Enter");
   fireEvent.keyDown(input, { key: "Enter", isComposing: true });
   fireEvent.keyDown(input, { key: "Enter", shiftKey: true });
   expect(requests).toHaveLength(0);

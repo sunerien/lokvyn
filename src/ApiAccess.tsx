@@ -289,14 +289,12 @@ export default function ApiAccess({
             <button
               type="button"
               disabled={locked || !!problem || !valid}
+              title={list ? undefined : t("Tests are not saved in Chat.")}
               onClick={send}
             >
               <Send size={15} />
               {t(busy ? "Sending…" : "Send request")}
             </button>
-            <span className="api-note">
-              {t(list ? "No model required." : "Tests are not saved in Chat.")}
-            </span>
           </div>
           {connected &&
             inventory.state === "loaded" &&

@@ -3145,7 +3145,7 @@ describe("desktop workspace", () => {
     expect(screen.getByText("Download complete")).toBeTruthy();
   });
 
-  it("summarizes actual local model counts in the sidebar", async () => {
+  it("shows counts on navigation buttons and connection status in the footer without a service card", async () => {
     vi.mocked(invoke).mockImplementation((command) =>
       Promise.resolve(
         command === "ollama_connection"
@@ -3158,16 +3158,31 @@ describe("desktop workspace", () => {
       ),
     );
     render(<App />);
-    const service = screen.getByRole("region", { name: "Local Ollama" });
+    const sidebar = within(screen.getByRole("complementary"));
+    expect(sidebar.queryByRole("region", { name: "Local Ollama" })).toBeNull();
+    expect(sidebar.queryByText("127.0.0.1:11434")).toBeNull();
+    expect(sidebar.queryByText("MODELS")).toBeNull();
+    const footer = within(screen.getByRole("contentinfo"));
+    expect(await footer.findByText("Connected")).toBeTruthy();
+    expect(footer.queryByText("Development build")).toBeNull();
     await waitFor(() => {
       expect(
-        within(service).getByLabelText("Installed models").textContent,
-      ).toBe("2");
-      expect(within(service).getByLabelText("Running models").textContent).toBe(
-        "1",
-      );
+        within(
+          sidebar.getByRole("button", {
+            name: "Navigate to Installed models",
+            description: "2",
+          }),
+        ).getByText("2"),
+      ).toBeTruthy();
+      expect(
+        within(
+          sidebar.getByRole("button", {
+            name: "Navigate to Running models",
+            description: "1",
+          }),
+        ).getByText("1"),
+      ).toBeTruthy();
     });
-    expect(within(service).getByText("Service available")).toBeTruthy();
   });
 
   it("keeps unknown and failed sidebar counts distinct from zero", async () => {
@@ -3181,21 +3196,19 @@ describe("desktop workspace", () => {
       return Promise.resolve([]);
     });
     render(<App />);
-    const service = screen.getByRole("region", { name: "Local Ollama" });
-    expect(within(service).getByLabelText("Installed models").textContent).toBe(
-      "Loading",
+    const installed = within(
+      screen.getByRole("button", { name: "Navigate to Installed models" }),
     );
-    await screen.findByText("Connected");
+    expect(installed.queryByText("0")).toBeNull();
     await waitFor(() => expect(invoke).toHaveBeenCalledWith("ollama_models"));
     await act(async () => rejectModels(new Error("unavailable")));
-    await waitFor(() => {
-      expect(
-        within(service).getByLabelText("Installed models").textContent,
-      ).toBe("Unavailable");
-      expect(within(service).getByLabelText("Running models").textContent).toBe(
-        "0",
-      );
-    });
+    expect(await screen.findByText("Could not load models")).toBeTruthy();
+    expect(installed.queryByText("0")).toBeNull();
+    expect(
+      within(
+        screen.getByRole("button", { name: "Navigate to Running models" }),
+      ).getByText("0"),
+    ).toBeTruthy();
   });
 });
 
