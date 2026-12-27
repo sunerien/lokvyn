@@ -1,0 +1,33 @@
+#!/bin/bash
+# Run from the repository root after bundling on Apple Silicon.
+set -euo pipefail
+
+case "${1:-}" in
+  preview|prerelease|stable) mode=$1 ;;
+  *) echo "Usage: bash scripts/verify-macos.sh preview|prerelease|stable" >&2; exit 2 ;;
+esac
+
+version=$(node -p "require('./src-tauri/tauri.conf.json').version")
+cd src-tauri/target/release/bundle/dmg
+image="Lokvyn_${version}_aarch64.dmg"
+hdiutil verify "$image"
+mount=$(mktemp -d)
+trap 'rmdir "$mount"' EXIT
+hdiutil attach -readonly -nobrowse -noautoopen -mountpoint "$mount" "$image"
+trap 'hdiutil detach "$mount" && rmdir "$mount"' EXIT
+
+app="$mount/Lokvyn.app"
+codesign --verify --deep --strict --verbose=2 "$app"
+lipo -verify_arch arm64 "$app/Contents/MacOS/lokvyn"
+test "$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")" = "$version"
+if [[ $mode != preview ]]; then
+  if ! codesign -dv --verbose=4 "$app" 2>&1 | grep '^Authority=Developer ID Application:'; then
+    echo "A release requires a Developer ID Application signature." >&2
+    exit 1
+  fi
+  xcrun stapler validate "$app"
+  spctl --assess --type execute --verbose "$app"
+fi
+
+shasum -a 256 "$image" > "$image.sha256"
+shasum -a 256 -c "$image.sha256"

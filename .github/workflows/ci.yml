@@ -46,4 +46,5 @@ jobs:
       - run: cargo fmt --manifest-path src-tauri/Cargo.toml --check
       - run: cargo test --manifest-path src-tauri/Cargo.toml --locked
       - run: cargo clippy --manifest-path src-tauri/Cargo.toml --locked -- -D warnings
-      - run: npm run tauri build
+      - run: npm run tauri -- build --ci --bundles app
+      - run: codesign --verify --deep --strict src-tauri/target/release/bundle/macos/Lokvyn.app
