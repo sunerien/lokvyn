@@ -6,7 +6,7 @@
 
 The current application can detect a local Ollama service, list installed models, refresh the list, display selected model metadata and read-only configuration, and load or unload installed models in memory. Loaded state comes from Ollama's running-model list and can change outside the app or after Ollama's keep-alive timeout.
 
-The application currently targets `127.0.0.1:11434`. It does not start or stop the Ollama service, manage model files, provide chat, or persist conversations. The English or Simplified Chinese language preference is stored locally in the webview; no other settings are persisted. Model lifecycle controls affect only whether an installed model is loaded in Ollama memory. Whether chat, model downloads or deletion, history, or a configurable service address belong in the first release remains open in Issue #1. Other model services are future possibilities only; a generic provider framework is not part of the current implementation.
+The application connects to Ollama at `127.0.0.1:11434`. Chat uses installed local models with text completion support. Conversations and drafts live in webview memory and are scoped to a model name and digest. Lokvyn clears them on exit. Persistent chat history, other model services and configurable service addresses remain outside this implementation.
 
 The MVP target is macOS, matching the documented development and CI environment. Windows and Linux are not MVP targets. The MVP is a developer-run desktop application; installers, signing, and public distribution are deferred until there is a concrete release requirement.
 
@@ -24,7 +24,7 @@ These are the choices reflected by the merged implementation and the selected MV
 ## Current Responsibilities and Data Flow
 
 1. The React UI invokes Tauri commands and renders the returned connection version, installed models, running models, and available details. UI state is transient; Ollama responses are the source of truth.
-2. Rust owns all Ollama HTTP requests. The current commands call `GET /api/version`, `GET /api/tags`, `GET /api/ps`, and `POST /api/show` on the fixed loopback address. Load/unload requests use the documented empty-message `POST /api/chat` operation.
+2. Rust owns all Ollama HTTP requests. The current commands call `GET /api/version`, `GET /api/tags`, `GET /api/ps`, and `POST /api/show` on the fixed loopback address. For text chat, Rust verifies the installed tag, digest and local completion capability before posting the conversation to `/api/chat`. A request-specific Tauri channel streams reply text. Cancelling drops the pending HTTP operation.
 3. The Rust layer validates expected response fields and maps request failures to a generic unavailable error. Read-only details include model metadata, parameters, template, system prompt, and bounded scalar model-info fields; absent or out-of-bound fields are omitted.
 4. The UI distinguishes connection failure from an empty model list, supports retry and refresh, reconciles each lifecycle action against `/api/ps`, and allows navigation between the list and a selected model's details.
 
@@ -40,7 +40,7 @@ The Rust client disables proxy use and redirects, uses a three-second request ti
 - No Ollama request is made directly from the webview. The Rust layer validates service data, disables redirects and proxies, applies time and response-size bounds, and returns only the fields required by the UI.
 - The current Tauri configuration declares a restrictive content security policy. Any new webview capability or network destination must be justified and covered by review and tests.
 - Model names and service responses are untrusted input. Do not log model content, credentials, or sensitive user data. The current application does not add telemetry or send data to third parties.
-- The application does not store credentials, model content, conversations, configuration responses, or settings.
+- Lokvyn does not persist chat messages or include them in error reports. Chat limits the combined input text and the reply to 1 MiB each.
 
 ## Validation Strategy
 
@@ -53,7 +53,7 @@ The Rust client disables proxy use and redirects, uses a three-second request ti
 
 ## MVP Decisions
 
-The initial MVP is a desktop manager for models already available from a local Ollama instance:
+The original MVP proposal predates the current chat and model management features.
 
 - **Included:** connection status and retry; installed-model listing and refresh; per-model loaded status and load/unload controls; read-only model metadata and configuration; loading, empty, and failure feedback.
 - **Excluded:** chat, model download or deletion, conversation history, settings persistence, configurable or remote Ollama addresses, other model services, and a generic provider framework.

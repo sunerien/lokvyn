@@ -303,13 +303,41 @@ const chinese: Record<string, string> = {
   "Queue · Progress · Retry": "队列 · 进度 · 重试",
   "Select model": "选择模型",
   "Select an installed model": "选择已安装的模型",
-  "Chat generation is not connected yet.": "模型对话功能尚未接入。",
-  "A conversation, locally.": "开始本地对话。",
+  "Start a conversation": "开始对话",
+  "New chat": "新对话",
+  Conversation: "对话内容",
+  You: "你",
+  "Checking model…": "正在检查模型…",
+  "Your messages stay on this computer until you close Lokvyn.":
+    "对话仅保留在本机，关闭 Lokvyn 后清除。",
+  "Choose an installed model that supports text chat.":
+    "请选择支持文字对话的本地模型。",
+  "This model does not support text chat.": "此模型不支持文字对话。",
+  "Choose a local model. Cloud models are unavailable in Chat.":
+    "对话仅支持本地模型，请切换模型。",
+  "This model has changed. Refresh the model list before chatting.":
+    "该模型已更新，请刷新模型列表后再开始对话。",
+  "This model is no longer installed. Refresh the model list.":
+    "此模型已移除，请刷新模型列表。",
+  "This chat is too long. Start a new chat or shorten your message.":
+    "对话过长，请新建对话或缩短消息。",
+  "Could not reach the model. Check Ollama and try again.":
+    "无法连接模型，请检查 Ollama 后重试。",
+  "Could not complete the reply. Check Ollama and try again.":
+    "回复中断，请检查 Ollama 后重试。",
+  "Could not stop generation. Try again.": "停止生成失败，请重试。",
+  "Enter to send · Shift + Enter for a new line":
+    "Enter 发送 · Shift + Enter 换行",
+  "Retry message": "重新生成",
+  "Stop generating": "停止生成",
+  "Generation stopped": "已停止生成",
+  "Generating…": "正在生成…",
+  "Copy reply": "复制回复",
+  Copied: "已复制",
+  "Copy failed": "复制失败",
   "Message your local model...": "发送消息给本地模型...",
   Message: "消息",
   "Send message": "发送消息",
-  "Local model · Chat pending": "本地模型 · 对话功能待接入",
-  "Chat not connected": "对话功能尚未接入",
   "Model access": "模型访问",
   "Manage how applications will connect to your models.":
     "管理应用连接本地模型的方式。",

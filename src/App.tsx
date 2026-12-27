@@ -32,6 +32,7 @@ import {
   writeCatalogPage,
   writeModelDetails,
 } from "./catalogCache";
+import ChatView from "./ChatView";
 import ModelManagement from "./ModelManagement";
 import { InstalledFilters } from "./InstalledModels";
 import {
@@ -46,7 +47,7 @@ type Connection =
   | { state: "connecting" }
   | { state: "connected"; version: string }
   | { state: "unavailable" };
-type Models =
+export type Models =
   | { state: "loading" }
   | { state: "loaded"; models: InstalledModel[]; stale?: boolean }
   | { state: "error" };
@@ -1368,7 +1369,18 @@ export default function App() {
                 )}
               </div>
             )}
-            {!isModelView && (
+            <ChatView
+              visible={view === "Chat"}
+              connected={connection.state === "connected"}
+              inventory={models}
+              selected={chatModel}
+              select={setChatModel}
+              locale={locale}
+              browse={() => setView("Discover")}
+              refresh={refreshInstalled}
+              refreshRunning={queryRunning}
+            />
+            {!isModelView && view !== "Chat" && (
               <WorkspaceViews
                 catalogSelection={catalogSelection}
                 setCatalogSelection={setCatalogSelection}
@@ -1376,8 +1388,6 @@ export default function App() {
                 installedModels={models.state === "loaded" ? models.models : []}
                 inventoryStale={models.state === "loaded" && !!models.stale}
                 refreshInstalled={refreshInstalled}
-                chatModel={chatModel}
-                setChatModel={setChatModel}
                 connected={connection.state === "connected"}
                 locale={locale}
                 setLocale={setLocale}

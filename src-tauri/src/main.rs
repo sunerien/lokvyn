@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod chat;
 #[cfg(target_os = "macos")]
 mod hardware;
 mod management;
@@ -2117,6 +2118,9 @@ fn main() {
     tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![
             local_hardware,
+            chat::ollama_chat_check,
+            chat::ollama_chat,
+            chat::ollama_cancel_chat,
             ollama_connection,
             ollama_models,
             management::ollama_manage_model,
