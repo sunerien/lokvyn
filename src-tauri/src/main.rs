@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod api_access;
 mod chat;
 #[cfg(target_os = "macos")]
 mod hardware;
@@ -2118,6 +2119,8 @@ fn main() {
     tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![
             local_hardware,
+            api_access::ollama_api_check,
+            api_access::ollama_api_test,
             chat::ollama_chat_check,
             chat::ollama_chat,
             chat::ollama_cancel_chat,

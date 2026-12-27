@@ -5,7 +5,6 @@ import {
   Check,
   CircleDashed,
   Download,
-  KeyRound,
   Pause,
   Play,
   Search,
@@ -145,31 +144,6 @@ function downloadVersions(model: CatalogModel): ModelVersion[] {
   return [...versions, ...missing.map((tag) => ({ tag, downloadSize: null }))];
 }
 
-function ModelSelector({
-  models,
-  model,
-  setModel,
-  locale,
-}: {
-  models: string[];
-  model: string;
-  setModel: (model: string) => void;
-  locale: Locale;
-}) {
-  const t = (source: string) => translate(locale, source);
-  return (
-    <Select
-      label={t("Select model")}
-      value={model}
-      onChange={setModel}
-      options={[
-        { value: "", label: t("Select an installed model") },
-        ...models.map((name) => ({ value: name, label: name })),
-      ]}
-    />
-  );
-}
-
 export default function WorkspaceViews({
   view,
   catalogSelection,
@@ -249,7 +223,6 @@ export default function WorkspaceViews({
   const localFilter =
     catalogCapability === "local" || catalogCapability === "cloud";
   const filtering = localFilter || Object.values(filters).some(Boolean);
-  const [apiModel, setApiModel] = useState("");
   const [picker, setPicker] = useState<{
     modelName: string;
     versions: ModelVersion[];
@@ -262,7 +235,6 @@ export default function WorkspaceViews({
   const loadCatalogModelDetailsRef = useRef(loadCatalogModelDetails);
   const loadMoreCatalogRef = useRef(loadMoreCatalog);
   const autoLoadPending = useRef(false);
-  const selectedApi = models.includes(apiModel) ? apiModel : "";
 
   useEffect(() => {
     loadMoreCatalogRef.current = loadMoreCatalog;
@@ -1083,68 +1055,6 @@ export default function WorkspaceViews({
         )}
         <div className="view-footnote">
           {t("Downloads are stored and managed by Ollama.")}
-        </div>
-      </section>
-    );
-  if (view === "API access")
-    return (
-      <section className="api-view">
-        <div className="view-heading">
-          <div>
-            <h2>{t("Model access")}</h2>
-            <p>{t("Manage how applications will connect to your models.")}</p>
-          </div>
-          <span className="preview-label">{t("Gateway not configured")}</span>
-        </div>
-        <div className="settings-section">
-          <h3>
-            <Server size={17} />
-            {t("Ollama endpoint")}
-          </h3>
-          <dl className="setting-list">
-            <div>
-              <dt>{t("Local endpoint")}</dt>
-              <dd>
-                <code>http://127.0.0.1:11434</code>
-              </dd>
-            </div>
-            <div>
-              <dt>{t("Authentication")}</dt>
-              <dd>{t("No Lokvyn key protection")}</dd>
-            </div>
-            <div>
-              <dt>{t("Model")}</dt>
-              <dd>
-                <ModelSelector
-                  models={models}
-                  model={selectedApi}
-                  setModel={setApiModel}
-                  locale={locale}
-                />
-              </dd>
-            </div>
-          </dl>
-        </div>
-        <div className="settings-section">
-          <div className="section-heading">
-            <h3>
-              <KeyRound size={17} />
-              {t("API keys")}
-            </h3>
-            <button disabled>
-              <KeyRound size={16} />
-              {t("Create API key")}
-            </button>
-          </div>
-          <div className="empty-state compact">
-            <KeyRound size={30} />
-            <h3>{t("No API keys")}</h3>
-            <p>
-              {t(
-                "Key management requires a Lokvyn gateway. No gateway is running.",
-              )}
-            </p>
-          </div>
         </div>
       </section>
     );

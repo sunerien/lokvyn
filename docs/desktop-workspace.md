@@ -20,7 +20,7 @@ the list. No sample data is substituted for actual installed models.
 | Running models | Live `/api/ps` list and unload controls | Polling and keep-alive controls |
 | Downloads | Inactive queue | `/api/pull` progress, cancellation, retry and partial downloads |
 | Chat | Local streaming chat, searchable history, resume and confirmed deletion | History stays in the local webview profile. Drafts last for the current session. |
-| API access | Model selector and disabled key controls | Local gateway authentication, secret storage, binding and revocation; no gateway exists yet |
+| API access | Direct local Ollama and OpenAI-compatible endpoints, cURL and Python examples, model listing, chat and embedding tests | Local gateway authentication, secret storage, binding and revocation; no gateway exists yet |
 | Settings | Read-only local connection and application information | Endpoint/appearance preferences only after separate design |
 
 The catalog preview is a short static set of model-family examples, not a live

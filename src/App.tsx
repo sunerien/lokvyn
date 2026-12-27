@@ -27,6 +27,7 @@ import {
   Square,
   X,
 } from "lucide-react";
+import ApiAccess from "./ApiAccess";
 import WorkspaceViews, {
   type CatalogModel,
   type DownloadTask,
@@ -1399,7 +1400,17 @@ export default function App() {
                 />
               </Suspense>
             )}
-            {!isModelView && view !== "Chat" && (
+            {view === "API access" && (
+              <ApiAccess
+                connected={connection.state === "connected"}
+                inventory={models}
+                locale={locale}
+                browse={() => setView("Discover")}
+                refresh={refreshInstalled}
+                refreshRunning={queryRunning}
+              />
+            )}
+            {!isModelView && view !== "Chat" && view !== "API access" && (
               <WorkspaceViews
                 catalogSelection={catalogSelection}
                 setCatalogSelection={setCatalogSelection}

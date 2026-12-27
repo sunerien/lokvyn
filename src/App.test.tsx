@@ -903,12 +903,9 @@ describe("desktop workspace", () => {
     fireEvent.click(
       screen.getByRole("button", { name: "Navigate to API access" }),
     );
-    expect(
-      screen
-        .getByRole("button", { name: "Create API key" })
-        .hasAttribute("disabled"),
-    ).toBe(true);
-    expect(screen.getByText("Gateway not configured")).toBeTruthy();
+    expect(screen.getByText("http://127.0.0.1:11434")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Send request" })).toBeTruthy();
+    expect(screen.queryByText("Create API key")).toBeNull();
     await screen.findByText("Connected");
   });
 

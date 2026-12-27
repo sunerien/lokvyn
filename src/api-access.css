@@ -1,0 +1,193 @@
+.api-view {
+  container-type: inline-size;
+  overflow-wrap: anywhere;
+  --api-gap: 16px;
+}
+[data-density="compact"] .api-view {
+  --api-gap: 10px;
+}
+.api-view h2 {
+  margin: 0;
+  font-size: 14px;
+}
+.api-line,
+.api-model,
+.api-switch,
+.api-address,
+.api-route,
+.api-result span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.api-line {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.api-note,
+.api-code p {
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--subtle);
+}
+.api-switch {
+  background: var(--chrome);
+  border-radius: 6px;
+  padding: 3px;
+  gap: 2px;
+}
+.api-switch .text-button {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--subtle);
+  padding: 6px 12px;
+  border-radius: 4px;
+  text-align: center;
+}
+.api-switch .text-button:hover {
+  color: var(--brand-dark);
+  text-decoration: none;
+}
+.api-switch [aria-pressed="true"] {
+  color: var(--brand-dark);
+  background: var(--surface);
+  box-shadow: 0 1px 3px rgb(20 42 80 / 13%);
+}
+.api-address,
+.api-code,
+.api-result:not(:empty) {
+  background: var(--surface-muted);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+}
+.api-address {
+  padding: 4px 6px 4px 14px;
+  gap: 12px;
+}
+.api-address span {
+  color: var(--subtle);
+  font-size: 12px;
+  flex-shrink: 0;
+}
+.api-address button,
+.api-route button {
+  margin-left: auto;
+}
+.api-view code,
+.api-view pre {
+  font:
+    12px/1.6 ui-monospace,
+    SFMono-Regular,
+    Consolas,
+    monospace;
+}
+.api-address code {
+  font-size: 13px;
+  font-weight: 600;
+}
+.api-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  gap: calc(var(--api-gap) * 1.6);
+}
+.api-form,
+.api-sample,
+.api-field {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: var(--api-gap);
+}
+.api-form h2 {
+  display: flex;
+  align-items: center;
+  min-height: 33px;
+}
+.api-field {
+  gap: 6px;
+}
+.api-field > span {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--subtle);
+}
+.api-model {
+  gap: 2px;
+}
+.api-form .api-line {
+  justify-content: flex-start;
+  gap: 10px;
+}
+.api-code {
+  position: relative;
+  overflow: hidden;
+}
+.api-route {
+  padding: 4px 6px 4px 14px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+}
+.api-route strong {
+  font-size: 11px;
+  color: var(--brand-dark);
+}
+.api-view pre,
+.api-code p {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 360px;
+  overflow: auto;
+}
+.api-code pre,
+.api-code p {
+  padding: 12px 44px 12px 14px;
+}
+.api-copy {
+  position: absolute;
+  top: 47px;
+  right: 7px;
+}
+.api-sample {
+  grid-column: 2;
+  grid-row: 1;
+}
+.api-result {
+  grid-column: 1 / -1;
+}
+.api-result:empty {
+  display: none;
+}
+.api-result:not(:empty) {
+  padding: var(--api-gap);
+  background: var(--surface);
+}
+.api-result p {
+  margin: 0;
+}
+.api-result pre {
+  margin-top: 10px;
+}
+.api-result span {
+  color: var(--success);
+  font-size: 12px;
+}
+.api-result [role="alert"] {
+  color: var(--danger);
+}
+@container (max-width: 730px) {
+  .api-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .api-sample {
+    grid-column: auto;
+    grid-row: auto;
+  }
+  .api-switch .text-button {
+    padding: 6px 8px;
+  }
+  .api-address {
+    gap: 6px;
+  }
+}
