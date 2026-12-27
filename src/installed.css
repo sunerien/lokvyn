@@ -13,22 +13,22 @@
   order: initial;
   min-height: 38px;
 }
-.installed-models :is(.table-header, .model-row) {
+:is(.installed-models, .running-models) :is(.table-header, .model-row) {
   grid-template-columns: var(--inventory-columns);
   padding-inline: 12px;
   align-items: center;
   gap: 10px;
 }
-.installed-models .table-header > :last-child {
+:is(.installed-models, .running-models) .table-header > :last-child {
   text-align: center;
 }
-.installed-models .model-select {
+:is(.installed-models, .running-models) .model-select {
   grid-column: 1 / -2;
   grid-template-columns: subgrid;
   column-gap: inherit;
   align-items: center;
 }
-.installed-models .model-name {
+:is(.installed-models, .running-models) .model-name {
   font-size: 13px;
   color: var(--ink);
 }
@@ -64,10 +64,10 @@
 .inventory-status small {
   font-size: 11px;
 }
-.installed-models .model-list li:not(.selected):hover {
+:is(.installed-models, .running-models) .model-list li:not(.selected):hover {
   background: var(--surface-muted);
 }
-.installed-models .local-runtime {
+:is(.installed-models, .running-models) .local-runtime {
   min-width: 0;
   padding: 0 5px;
   min-height: 30px;
@@ -76,7 +76,9 @@
   color: var(--brand-dark);
   border-color: var(--line-strong);
 }
-.installed-models .model-row .runtime-button:hover:not(:disabled) {
+:is(.installed-models, .running-models)
+  .model-row
+  .runtime-button:hover:not(:disabled) {
   box-shadow: inset 0 0 0 1px var(--brand);
 }
 @container (max-width: 710px) {
@@ -215,4 +217,52 @@
   color: var(--muted);
   font-size: 11px;
   overflow-wrap: anywhere;
+}
+
+.running-models {
+  container-type: inline-size;
+  --inventory-columns: minmax(0, 1fr) 13% 13% 14% 21% 84px;
+}
+.running-models .models-heading {
+  flex-wrap: nowrap;
+  gap: 8px;
+}
+.running-models .search-field {
+  max-width: none;
+  order: initial;
+  min-height: 38px;
+}
+.running-models .model-metadata {
+  font-variant-numeric: tabular-nums;
+}
+.running-models .runtime-poll {
+  margin-left: auto;
+  font-size: 11px;
+}
+@container (max-width: 760px) {
+  .running-models :is(.table-header, .model-row) {
+    --inventory-columns: minmax(0, 1fr) 17% 17% 22% 76px;
+    padding-inline: 6px;
+    gap: 6px;
+  }
+  .running-models .runtime-context {
+    display: none;
+  }
+}
+@container (max-width: 560px) {
+  .running-models :is(.table-header, .model-row) {
+    --inventory-columns: minmax(0, 1fr) 22% 22% 68px;
+  }
+  .running-models .runtime-expiry {
+    display: none;
+  }
+}
+@container (max-width: 420px) {
+  .running-models :is(.table-header, .model-row) {
+    --inventory-columns: minmax(0, 1fr) 25% 66px;
+  }
+  .running-models .runtime-vram,
+  .running-models .model-name svg {
+    display: none;
+  }
 }

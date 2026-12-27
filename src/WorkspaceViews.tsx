@@ -76,13 +76,24 @@ type CatalogModelDetailState =
     }
   | { state: "error" };
 
-type DownloadTask = {
+export type DownloadTask = {
   model: string;
   state: "queued" | "downloading" | "paused" | "completed" | "error";
   message: string;
   completed: number | null;
   total: number | null;
 };
+
+function progressPercent(task: DownloadTask) {
+  if (
+    !task.total ||
+    task.total <= 0 ||
+    task.completed === null ||
+    task.completed < 0
+  )
+    return undefined;
+  return Math.min(100, Math.round((task.completed / task.total) * 100));
+}
 
 function formatBytes(bytes: number) {
   if (bytes < 1024) return `${bytes} B`;
@@ -193,6 +204,7 @@ export default function WorkspaceViews({
   startDownload,
   pauseDownload,
   cancelDownload,
+  clearCompleted,
 }: {
   view: View;
   catalogSelection: CatalogModel | null;
@@ -228,6 +240,7 @@ export default function WorkspaceViews({
   startDownload: (model: string) => void;
   pauseDownload: (model: string) => void;
   cancelDownload: (model: string) => void;
+  clearCompleted: () => void;
 }) {
   const t = (source: string) => translate(locale, source);
   const models = installedModels.map((v) => v.name);
@@ -449,6 +462,7 @@ export default function WorkspaceViews({
           matched[0]
         )?.tag
       : undefined;
+    const percent = task && progressPercent(task);
     const progress = (
       <>
         {(task?.state === "queued" ||
@@ -480,19 +494,12 @@ export default function WorkspaceViews({
                 aria-label={`${t("Downloading")} ${model.name}`}
                 aria-valuemin={0}
                 aria-valuemax={100}
-                aria-valuenow={
-                  task.total && task.completed !== null
-                    ? Math.round((task.completed / task.total) * 100)
-                    : undefined
-                }
+                aria-valuenow={percent}
               >
                 <span
-                  className={task.total ? "" : "indeterminate"}
+                  className={percent === undefined ? "indeterminate" : ""}
                   style={{
-                    width:
-                      task.total && task.completed !== null
-                        ? `${Math.min(100, (task.completed / task.total) * 100)}%`
-                        : undefined,
+                    width: percent === undefined ? undefined : `${percent}%`,
                   }}
                 />
               </div>
@@ -956,11 +963,20 @@ export default function WorkspaceViews({
   if (view === "Downloads")
     return (
       <section className="full-view">
-        <div className="section-toolbar">
-          <span>{t("Download queue")}</span>
+        <div className="section-toolbar download-toolbar">
+          <h2>{t("Download queue")}</h2>
           <span>
             {downloads.length} {t("tasks")}
           </span>
+          {downloads.some((task) => task.state === "completed") && (
+            <button
+              type="button"
+              className="text-button"
+              onClick={clearCompleted}
+            >
+              {t("Clear completed")}
+            </button>
+          )}
         </div>
         {downloads.length === 0 ? (
           <div className="empty-state">
@@ -972,102 +988,104 @@ export default function WorkspaceViews({
           </div>
         ) : (
           <ul className="download-list">
-            {downloads.map((task) => (
-              <li className="download-item" key={task.model}>
-                <div className="download-item-heading">
-                  <strong>{task.model}</strong>
-                  <span className={`download-state ${task.state}`}>
-                    {t(task.state)}
-                  </span>
-                </div>
-                <div className="download-item-detail">
-                  <span>{task.message}</span>
-                  {task.total !== null && task.completed !== null && (
-                    <span>
-                      {formatBytes(task.completed)} / {formatBytes(task.total)}
-                    </span>
-                  )}
-                </div>
-                {task.state === "downloading" && (
-                  <div
-                    className="download-progress"
-                    role="progressbar"
-                    aria-label={t("Download progress")}
-                    aria-valuemin={0}
-                    aria-valuemax={100}
-                    aria-valuenow={
-                      task.total && task.completed !== null
-                        ? Math.round((task.completed / task.total) * 100)
-                        : undefined
-                    }
-                  >
-                    <span
-                      className={task.total ? "" : "indeterminate"}
-                      style={{
-                        width:
-                          task.total && task.completed !== null
-                            ? `${Math.min(100, (task.completed / task.total) * 100)}%`
-                            : undefined,
-                      }}
-                    />
+            {downloads.map((task) => {
+              const paused = task.state === "paused";
+              const failed = task.state === "error";
+              const finished = task.state === "completed";
+              const percent = progressPercent(task);
+              return (
+                <li className="download-item" key={task.model}>
+                  <div className="download-info">
+                    <div className="download-item-heading">
+                      <strong>{task.model}</strong>
+                      <span className={`download-state ${task.state}`}>
+                        {t(task.state)}
+                      </span>
+                    </div>
+                    {(task.state === "downloading" ||
+                      (paused && percent !== undefined)) && (
+                      <div
+                        className="download-progress"
+                        role="progressbar"
+                        aria-label={t("Download progress")}
+                        aria-valuemin={0}
+                        aria-valuemax={100}
+                        aria-valuenow={percent}
+                      >
+                        <span
+                          className={
+                            percent === undefined ? "indeterminate" : ""
+                          }
+                          style={{
+                            width:
+                              percent === undefined ? undefined : `${percent}%`,
+                          }}
+                        />
+                      </div>
+                    )}
+                    <div className="download-item-detail">
+                      <span>
+                        {task.message.startsWith("pulling ") &&
+                        task.message !== "pulling manifest"
+                          ? t("Downloading layer")
+                          : t(task.message)}
+                      </span>
+                      {!finished &&
+                        percent !== undefined &&
+                        task.completed !== null &&
+                        task.total !== null && (
+                          <span className="download-bytes">
+                            <span>
+                              {formatBytes(task.completed)} /{" "}
+                              {formatBytes(task.total)}
+                            </span>
+                            <strong>{percent}%</strong>
+                          </span>
+                        )}
+                    </div>
                   </div>
-                )}
-                {task.state === "error" && (
-                  <button
-                    type="button"
-                    onClick={() => startDownload(task.model)}
-                    disabled={
-                      !connected ||
-                      downloads.some((item) => item.state === "downloading")
-                    }
-                  >
-                    <ArrowDownToLine size={15} />
-                    {t("Retry download")}
-                  </button>
-                )}
-                {(task.state === "downloading" || task.state === "queued") && (
                   <div className="download-item-actions">
-                    <button
-                      type="button"
-                      aria-label={`${t("Pause")} ${task.model}`}
-                      onClick={() => pauseDownload(task.model)}
-                    >
-                      <Pause size={15} />
-                      {t("Pause")}
-                    </button>
-                    <button
-                      type="button"
-                      aria-label={`${t("Cancel download")} ${task.model}`}
-                      onClick={() => cancelDownload(task.model)}
-                    >
-                      <X size={15} />
-                      {t("Cancel download")}
-                    </button>
+                    {failed ? (
+                      <button
+                        type="button"
+                        disabled={!connected}
+                        onClick={() => startDownload(task.model)}
+                      >
+                        <RefreshCw size={14} />
+                        {t("Retry download")}
+                      </button>
+                    ) : (
+                      !finished && (
+                        <button
+                          type="button"
+                          disabled={paused && !connected}
+                          aria-label={`${t(paused ? "Resume" : "Pause")} ${task.model}`}
+                          onClick={() =>
+                            paused
+                              ? startDownload(task.model)
+                              : pauseDownload(task.model)
+                          }
+                        >
+                          {paused ? <Play size={14} /> : <Pause size={14} />}
+                          {t(paused ? "Resume" : "Pause")}
+                        </button>
+                      )
+                    )}
+                    {!finished && (
+                      <button
+                        type="button"
+                        className="icon-button"
+                        aria-label={`${t(failed ? "Remove task" : "Cancel download")} ${task.model}`}
+                        title={t(failed ? "Remove task" : "Cancel download")}
+                        onClick={() => cancelDownload(task.model)}
+                      >
+                        <X size={16} />
+                      </button>
+                    )}
                   </div>
-                )}
-                {task.state === "paused" && (
-                  <div className="download-item-actions">
-                    <button
-                      type="button"
-                      aria-label={`${t("Resume")} ${task.model}`}
-                      onClick={() => startDownload(task.model)}
-                      disabled={!connected}
-                    >
-                      <Play size={15} />
-                      {t("Resume")}
-                    </button>
-                    <button
-                      type="button"
-                      aria-label={`${t("Cancel download")} ${task.model}`}
-                      onClick={() => cancelDownload(task.model)}
-                    >
-                      <X size={15} />
-                      {t("Cancel download")}
-                    </button>
-                  </div>
-                )}
-              </li>
-            ))}
+                </li>
+              );
+            })}
           </ul>
         )}
         <div className="view-footnote">
