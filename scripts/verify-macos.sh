@@ -18,7 +18,7 @@ trap 'hdiutil detach "$mount" && rmdir "$mount"' EXIT
 
 app="$mount/Lokvyn.app"
 codesign --verify --deep --strict --verbose=2 "$app"
-lipo -verify_arch arm64 "$app/Contents/MacOS/lokvyn"
+lipo "$app/Contents/MacOS/lokvyn" -verify_arch arm64
 test "$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")" = "$version"
 if [[ $mode != preview ]]; then
   if ! codesign -dv --verbose=4 "$app" 2>&1 | grep '^Authority=Developer ID Application:'; then
