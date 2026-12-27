@@ -167,3 +167,65 @@ it("keeps the inspector selection and never falls back to a different model afte
   );
   expect(requests).toHaveLength(0);
 });
+
+it("formats streamed Markdown and keeps the source for copying and follow-ups", async () => {
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  vi.stubGlobal("navigator", { clipboard: { writeText } });
+  await open();
+  type("**原始提问**");
+  fireEvent.click(button("Send message"));
+  expect(screen.getByText("**原始提问**")).toBeTruthy();
+
+  const list = "1. **语言生成与翻译**：介绍文本。\n2. **文本摘要**：提取要点。";
+  act(() => requests[0].onChunk.onmessage("1. **语言生成"));
+  act(() => requests[0].onChunk.onmessage(list.slice("1. **语言生成".length)));
+  const log = screen.getByRole("log");
+  expect(log.querySelectorAll("ol > li")).toHaveLength(2);
+  expect(log.querySelector("li strong")?.textContent).toBe("语言生成与翻译");
+  const answer =
+    list +
+    "\n\n## 示例\n\n> 使用 `hello`\n\n```js\nconst x = 1;\n```\n\n| 名称 | 数量 |\n| --- | --- |\n| 测试 | 2 |";
+  act(() => requests[0].onChunk.onmessage(answer.slice(list.length)));
+  const table = screen.getByRole("table");
+  const finalReply = answer + "\n\n完成";
+  await act(async () => resolve(finalReply));
+  expect(screen.getByRole("table")).toBe(table);
+  expect(screen.getByRole("heading", { name: "示例" })).toBeTruthy();
+  expect(log.querySelector("blockquote code")?.textContent).toBe("hello");
+  expect(log.querySelector("pre code")?.textContent?.trim()).toBe(
+    "const x = 1;",
+  );
+  expect(screen.getByRole("cell", { name: "测试" })).toBeTruthy();
+  fireEvent.click(button("Copy reply"));
+  await screen.findByRole("button", { name: "Copied" });
+  expect(writeText).toHaveBeenCalledWith(finalReply);
+  type("继续");
+  fireEvent.click(button("Send message"));
+  expect(requests[1].messages[1]).toEqual({
+    role: "assistant",
+    content: finalReply,
+  });
+  await act(async () => resolve("完成"));
+});
+
+it("keeps model HTML, image requests and navigation out of the webview", async () => {
+  await open();
+  type("test");
+  fireEvent.click(button("Send message"));
+  await act(async () =>
+    resolve(
+      [
+        '<img src="https://example.org/pixel" onerror="alert(1)">',
+        "![图示](https://example.org/track)",
+        "[文档](https://example.org) [脚本](javascript:alert(1))",
+        '<iframe src="file:///etc/example"></iframe>',
+        "<script>alert(1)</script>",
+      ].join("\n\n"),
+    ),
+  );
+  const log = screen.getByRole("log");
+  expect(log.querySelector("img,script,iframe,a[href]")).toBeNull();
+  expect(log.textContent).toContain("图示");
+  expect(log.textContent).toContain("文档");
+  expect(log.textContent).not.toContain("javascript:");
+});

@@ -9,7 +9,9 @@ import {
   Square,
   SquarePen,
 } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
+import Markdown, { type Components } from "react-markdown";
+import remarkGfm from "remark-gfm";
 import type { Models } from "./App";
 import { Select, TextArea } from "./FormControls";
 import { translate, type Locale } from "./i18n";
@@ -41,6 +43,36 @@ function errorText(reason: unknown) {
       return "Could not complete the reply. Check Ollama and try again.";
   }
 }
+
+// Stable component types preserve horizontal scroll while the reply grows.
+const replyComponents: Components = {
+  // Model output must not load resources or navigate the desktop webview.
+  img: ({ alt }) => alt,
+  a: ({ href, children }) => (
+    <>
+      {children}
+      {href && /^https?:\/\//i.test(href) && href !== children && (
+        <span className="chat-url"> ({href})</span>
+      )}
+    </>
+  ),
+  table: ({ children }) => (
+    <div className="chat-table">
+      <table>{children}</table>
+    </div>
+  ),
+};
+
+// Only the current reply changes as tokens arrive. Keep previous turns parsed.
+const MarkdownReply = memo(function MarkdownReply({ text }: { text: string }) {
+  return (
+    <div className="chat-answer">
+      <Markdown remarkPlugins={[remarkGfm]} components={replyComponents}>
+        {text}
+      </Markdown>
+    </div>
+  );
+});
 
 function CopyReply({ text, locale }: { text: string; locale: Locale }) {
   const [status, setStatus] = useState<"idle" | "copied" | "failed">("idle");
@@ -309,7 +341,7 @@ export default function ChatView({
                 <CopyReply text={answer} locale={locale} />
               )}
             </div>
-            {answer && <p className="chat-answer">{answer}</p>}
+            {answer && <MarkdownReply text={answer} />}
             {status === "pending" && !answer && (
               <span role="status">{t("Generating…")}</span>
             )}
