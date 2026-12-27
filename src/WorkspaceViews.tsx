@@ -1,16 +1,12 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   ArrowDownToLine,
-  Box,
-  Check,
   CircleDashed,
   Download,
   Pause,
   Play,
   Search,
   RefreshCw,
-  Rows2,
-  Rows3,
   Server,
   X,
 } from "lucide-react";
@@ -28,13 +24,6 @@ import { parseCatalogSizeValues, useHardware } from "./fitEstimate";
 import CatalogModelPage from "./CatalogModelPage";
 import ModelVersionDialog, { type ModelVersion } from "./ModelVersionDialog";
 import { Select, TextInput } from "./FormControls";
-
-export type Density = "standard" | "compact";
-
-const densities = [
-  { value: "standard", label: "Standard", icon: Rows2 },
-  { value: "compact", label: "Compact", icon: Rows3 },
-] as const;
 
 export type View =
   | "Discover"
@@ -153,10 +142,6 @@ export default function WorkspaceViews({
   refreshInstalled,
   connected,
   locale,
-  setLocale,
-  density,
-  onDensityChange,
-  appVersion,
   catalog,
   catalogUpdatedAt,
   catalogRefreshError,
@@ -184,10 +169,6 @@ export default function WorkspaceViews({
   refreshInstalled: () => Promise<void>;
   connected: boolean;
   locale: Locale;
-  setLocale: (locale: Locale) => void;
-  density: Density;
-  onDensityChange: (density: Density) => void;
-  appVersion: string;
   catalog: Catalog;
   catalogUpdatedAt: number | null;
   catalogRefreshError: boolean;
@@ -1058,96 +1039,5 @@ export default function WorkspaceViews({
         </div>
       </section>
     );
-  return (
-    <section className="settings-view">
-      <div>
-        <div className="view-heading">
-          <h2>{t("Local workspace")}</h2>
-        </div>
-        <div className="preference-row">
-          <span id="page-style-label">{t("Page style")}</span>
-          <div
-            className="density-switch"
-            role="radiogroup"
-            aria-labelledby="page-style-label"
-          >
-            {densities.map(({ value, label, icon: Icon }) => (
-              <label key={value}>
-                <input
-                  type="radio"
-                  name="density"
-                  value={value}
-                  checked={density === value}
-                  onChange={() => onDensityChange(value)}
-                />
-                <Icon size={16} aria-hidden="true" />
-                {t(label)}
-              </label>
-            ))}
-          </div>
-        </div>
-        <div className="preference-row">
-          <span>{t("Language")}</span>
-          <Select
-            label={t("Language")}
-            value={locale}
-            onChange={(value) => setLocale(value as Locale)}
-            options={[
-              { value: "en", label: "English" },
-              { value: "zh-CN", label: "简体中文" },
-            ]}
-          />
-        </div>
-      </div>
-      <div className="settings-section">
-        <h3>
-          <Server size={17} />
-          {t("Connection")}
-        </h3>
-        <dl className="setting-list">
-          <div>
-            <dt>{t("Service")}</dt>
-            <dd>Ollama</dd>
-          </div>
-          <div>
-            <dt>{t("Address")}</dt>
-            <dd>
-              <code>127.0.0.1:11434</code>
-            </dd>
-          </div>
-          <div>
-            <dt>{t("Status")}</dt>
-            <dd className="inline">
-              {connected ? <Check size={16} /> : <CircleDashed size={16} />}
-              {t(connected ? "Available" : "Unavailable")}
-            </dd>
-          </div>
-          <div>
-            <dt>{t("Endpoint configuration")}</dt>
-            <dd>{t("Read only")}</dd>
-          </div>
-        </dl>
-      </div>
-      <div className="settings-section">
-        <h3>
-          <Box size={17} />
-          {t("Application")}
-        </h3>
-        <dl className="setting-list">
-          <div>
-            <dt>{t("Application version")}</dt>
-            <dd>{appVersion || t("Version unavailable")}</dd>
-          </div>
-          <div>
-            <dt>{t("Model service")}</dt>
-            <dd>{t("Local Ollama")}</dd>
-          </div>
-          <div>
-            <dt>{t("Storage")}</dt>
-            <dd>{t("Local chat history")}</dd>
-          </div>
-        </dl>
-      </div>
-    </section>
-  );
+  return null;
 }

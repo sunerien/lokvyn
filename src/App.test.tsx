@@ -3412,3 +3412,172 @@ describe("language and application version settings", () => {
     expect(await screen.findAllByText("1.2.3")).toHaveLength(2);
   });
 });
+
+describe("workspace preferences", () => {
+  function openSettings() {
+    fireEvent.click(screen.getByRole("button", { name: "Open settings" }));
+  }
+  function select(name: string, option: string) {
+    fireEvent.click(screen.getByRole("combobox", { name }));
+    fireEvent.click(screen.getByRole("option", { name: option }));
+  }
+  it("opens the selected startup page on restart including the lazy Chat view", async () => {
+    const { unmount } = render(<App />);
+    await screen.findByText("Connected");
+    openSettings();
+    select("Startup page", "Chat");
+    expect(
+      screen.getByRole("heading", { name: "Settings", level: 1 }),
+    ).toBeTruthy();
+    unmount();
+    render(<App />);
+    expect(
+      screen.getByRole("heading", { name: "Chat", level: 1 }),
+    ).toBeTruthy();
+    expect(
+      await screen.findByRole("button", { name: "Send message" }),
+    ).toBeTruthy();
+  });
+  it("uses the saved polling interval only in Running models and can turn it off", async () => {
+    const { unmount } = render(<App />);
+    await screen.findByText("Connected");
+    openSettings();
+    select("Startup page", "Running models");
+    select("Running models refresh", "10 seconds");
+    unmount();
+    vi.useFakeTimers();
+    await act(async () => {
+      render(<App />);
+    });
+    expect(screen.getByText("No models running")).toBeTruthy();
+    expect(screen.getByText("Updates every 10 seconds")).toBeTruthy();
+    const polls = () =>
+      vi
+        .mocked(invoke)
+        .mock.calls.filter(([name]) => name === "ollama_running_models").length;
+    const initial = polls();
+    await act(() => vi.advanceTimersByTimeAsync(9999));
+    expect(polls()).toBe(initial);
+    await act(() => vi.advanceTimersByTimeAsync(1));
+    expect(polls()).toBe(initial + 1);
+    openSettings();
+    select("Running models refresh", "Manual");
+    await act(async () => {
+      fireEvent.click(
+        screen.getByRole("button", { name: "Navigate to Running models" }),
+      );
+    });
+    const count = polls();
+    expect(screen.getByText("Manual refresh")).toBeTruthy();
+    await act(() => vi.advanceTimersByTimeAsync(60000));
+    expect(polls()).toBe(count);
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Refresh models" }));
+    });
+    expect(polls()).toBeGreaterThan(count);
+  });
+  it("checks without launching a service, honors disabled startup on retry and allows one manual start", async () => {
+    vi.mocked(invoke).mockImplementation(async (command) => {
+      if (command === "ollama_probe") throw "private failure";
+      if (command === "ollama_connection") return "0.2.0";
+      return [];
+    });
+    const { unmount } = render(<App />);
+    await screen.findByText("Connected");
+    openSettings();
+    fireEvent.click(
+      screen.getByRole("switch", { name: "Start Ollama automatically" }),
+    );
+    expect(invoke).not.toHaveBeenCalledWith("ollama_probe");
+    fireEvent.click(screen.getByRole("button", { name: "Test connection" }));
+    expect(await screen.findByText("Disconnected")).toBeTruthy();
+    expect(screen.queryByText("private failure")).toBeNull();
+    unmount();
+    vi.mocked(invoke).mockClear();
+    render(<App />);
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Retry connection" }),
+    );
+    await screen.findByText("Disconnected");
+    expect(invoke).toHaveBeenCalledTimes(2);
+    expect(invoke).not.toHaveBeenCalledWith("ollama_connection");
+    openSettings();
+    fireEvent.click(screen.getByRole("button", { name: "Start Ollama" }));
+    await screen.findByText("Connected");
+    expect(invoke).toHaveBeenCalledWith("ollama_connection");
+    expect(
+      screen.getByRole("switch", {
+        name: "Start Ollama automatically",
+        checked: false,
+      }),
+    ).toBeTruthy();
+  });
+  it("updates the version after a read-only check and prevents overlapping checks", async () => {
+    render(<App />);
+    await screen.findByText("Connected");
+    openSettings();
+    let done!: (s: string) => void;
+    vi.mocked(invoke).mockReturnValueOnce(
+      new Promise((resolve) => {
+        done = resolve;
+      }),
+    );
+    const test = screen.getByRole<HTMLButtonElement>("button", {
+      name: "Test connection",
+    });
+    fireEvent.click(test);
+    expect(test.disabled).toBe(true);
+    expect(invoke).toHaveBeenCalledWith("ollama_probe");
+    await act(async () => done("1.2.9"));
+    expect(screen.getByText("Version 1.2.9")).toBeTruthy();
+    expect(screen.getByText(/Last check.*[0-9]+ ms/)).toBeTruthy();
+    expect(test.disabled).toBe(false);
+  });
+  it("restores only preferences after confirmation and preserves unrelated data", async () => {
+    localStorage.setItem("lokvyn.other", "keep");
+    const { unmount } = render(<App />);
+    await screen.findByText("Connected");
+    openSettings();
+    select("Startup page", "Downloads");
+    fireEvent.click(screen.getByRole("radio", { name: "Compact" }));
+    fireEvent.click(screen.getByRole("button", { name: "Restore defaults" }));
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(
+      screen.getByRole("radio", { name: "Compact", checked: true }),
+    ).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Restore defaults" }));
+    fireEvent.click(screen.getByRole("button", { name: "Confirm reset" }));
+    expect(
+      screen.getByRole("radio", { name: "Standard", checked: true }),
+    ).toBeTruthy();
+    expect(localStorage.getItem("lokvyn.other")).toBe("keep");
+    unmount();
+    render(<App />);
+    expect(
+      await screen.findByRole("heading", {
+        name: "Installed models",
+        level: 1,
+      }),
+    ).toBeTruthy();
+  });
+  it("rejects unknown preference values and warns if changes cannot persist", async () => {
+    localStorage.setItem("lokvyn.startPage", "bad");
+    localStorage.setItem("lokvyn.runtimeRefresh", "-1");
+    render(<App />);
+    await screen.findByText("Connected");
+    expect(
+      screen.getByRole("heading", { name: "Installed models", level: 1 }),
+    ).toBeTruthy();
+    openSettings();
+    expect(
+      screen.getByRole("combobox", { name: "Running models refresh" })
+        .textContent,
+    ).toBe("5 seconds");
+    vi.stubGlobal("localStorage", undefined);
+    select("Startup page", "Downloads");
+    expect(screen.getByRole("alert").textContent).toMatch(/this session/);
+    expect(
+      screen.getByRole("combobox", { name: "Startup page" }).textContent,
+    ).toBe("Downloads");
+  });
+});

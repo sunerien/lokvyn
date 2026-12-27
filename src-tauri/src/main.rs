@@ -1220,10 +1220,18 @@ async fn ollama_unload_model(model_name: String) -> Result<(), String> {
     change_model_state(model_name, false).await
 }
 
+const OLLAMA_VERSION_URL: &str = "http://127.0.0.1:11434/api/version";
+
+// Explicit connection tests and manual startup mode must never spawn Ollama.
+#[tauri::command]
+async fn ollama_probe() -> Result<String, &'static str> {
+    check_version(OLLAMA_VERSION_URL, Duration::from_secs(3)).await
+}
+
 #[tauri::command]
 async fn ollama_connection() -> Result<String, String> {
     ensure_ollama(
-        "http://127.0.0.1:11434/api/version",
+        OLLAMA_VERSION_URL,
         &ollama_executables(),
         Duration::from_secs(15),
     )
@@ -2044,10 +2052,7 @@ mod tests {
     #[test]
     #[ignore = "requires a running local Ollama server"]
     fn connects_to_local_ollama() {
-        let result = tauri::async_runtime::block_on(check_version(
-            "http://127.0.0.1:11434/api/version",
-            Duration::from_secs(3),
-        ));
+        let result = tauri::async_runtime::block_on(ollama_probe());
         assert!(result.is_ok(), "local Ollama connection failed: {result:?}");
     }
 
@@ -2124,6 +2129,7 @@ fn main() {
             chat::ollama_chat_check,
             chat::ollama_chat,
             chat::ollama_cancel_chat,
+            ollama_probe,
             ollama_connection,
             ollama_models,
             management::ollama_manage_model,
