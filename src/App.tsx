@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 import WorkspaceViews, {
   type CatalogModel,
+  type DownloadTask,
   type Density,
   type View,
 } from "./WorkspaceViews";
@@ -51,7 +52,9 @@ type Models =
   | { state: "error" };
 type RunningModel = {
   name: string;
+  size: number | null;
   sizeVram: number | null;
+  contextLength: number | null;
   expiresAt: string | null;
 };
 type RunningModels =
@@ -83,13 +86,6 @@ function deduplicateCatalogModels(models: CatalogModel[]) {
   });
 }
 
-type DownloadTask = {
-  model: string;
-  state: "queued" | "downloading" | "paused" | "completed" | "error";
-  message: string;
-  completed: number | null;
-  total: number | null;
-};
 type ModelDetails = {
   format: string | null;
   family: string | null;
@@ -165,10 +161,6 @@ export default function App() {
   const [catalogSelection, setCatalogSelection] = useState<CatalogModel | null>(
     null,
   );
-  function setView(next: View) {
-    setCatalogSelection(null);
-    setCurrentView(next);
-  }
   const [installedSearch, setInstalledSearch] = useState("");
   const [runningSearch, setRunningSearch] = useState("");
   const [filters, setFilters] = useState(initialFilters);
@@ -194,7 +186,7 @@ export default function App() {
   const [runningModels, setRunningModels] = useState<RunningModels>({
     state: "loading",
   });
-  const [runningRefresh, setRunningRefresh] = useState(0);
+  const runningRequest = useRef(0);
   const [modelAction, setModelAction] = useState<{
     name: string;
     action: "loading" | "unloading";
@@ -295,21 +287,54 @@ export default function App() {
     return () => controller.abort();
   }, [connection, refresh, refreshInstalled]);
 
-  useEffect(() => {
-    if (connection.state !== "connected") return;
-    let active = true;
-    invoke<RunningModel[]>("ollama_running_models").then(
+  const queryRunning = useCallback((signal?: AbortSignal) => {
+    const request = ++runningRequest.current;
+    const current = () =>
+      !signal?.aborted && request === runningRequest.current;
+    return invoke<RunningModel[]>("ollama_running_models").then(
       (models) => {
-        if (active) setRunningModels({ state: "loaded", models });
+        if (!current()) return;
+        setRunningModels({ state: "loaded", models });
+        return models;
       },
       () => {
-        if (active) setRunningModels({ state: "error" });
+        if (current()) setRunningModels({ state: "error" });
       },
     );
-    return () => {
-      active = false;
+  }, []);
+
+  function setView(next: View) {
+    setCatalogSelection(null);
+    if (
+      next === "Running models" &&
+      connection.state === "connected" &&
+      !modelAction
+    )
+      void queryRunning();
+    setCurrentView(next);
+  }
+
+  const watchingRuntime = view === "Running models";
+  useEffect(() => {
+    if (connection.state !== "connected") return;
+    const controller = new AbortController();
+    void queryRunning(controller.signal);
+    return () => controller.abort();
+  }, [connection, queryRunning]);
+
+  useEffect(() => {
+    if (!watchingRuntime || connection.state !== "connected" || modelAction)
+      return;
+    const poll = () => {
+      if (!document.hidden) void queryRunning();
     };
-  }, [connection, runningRefresh]);
+    const timer = window.setInterval(poll, 5000);
+    document.addEventListener("visibilitychange", poll);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", poll);
+    };
+  }, [watchingRuntime, connection.state, modelAction, queryRunning]);
 
   const selectedDigest =
     models.state === "loaded"
@@ -577,14 +602,18 @@ export default function App() {
       const progress = event.payload;
       setDownloads((current) =>
         current.map((task) =>
-          task.model === progress.model
+          task.model === progress.model &&
+          (task.state === "queued" || task.state === "downloading")
             ? {
                 ...task,
-                state:
-                  progress.status === "complete" ? "completed" : "downloading",
+                state: "downloading",
                 message: progress.message,
-                completed: progress.completed,
-                total: progress.total,
+                completed:
+                  progress.status === "complete"
+                    ? task.completed
+                    : progress.completed,
+                total:
+                  progress.status === "complete" ? task.total : progress.total,
               }
             : task,
         ),
@@ -607,7 +636,7 @@ export default function App() {
   function refreshRunningModels() {
     setRunningModels({ state: "loading" });
     setActionError(false);
-    setRunningRefresh((n) => n + 1);
+    void queryRunning();
   }
 
   function refreshModels() {
@@ -702,7 +731,7 @@ export default function App() {
       {
         model,
         state: queued ? "queued" : "downloading",
-        message: t(queued ? "Download queued" : "Starting download"),
+        message: queued ? "Download queued" : "Starting download",
         completed: null,
         total: null,
       },
@@ -713,14 +742,16 @@ export default function App() {
       setDownloads((current) =>
         current.map((task) =>
           task.model === model
-            ? { ...task, state: "completed", message: t("Download complete") }
+            ? { ...task, state: "completed", message: "Download complete" }
             : task,
         ),
       );
       refreshModelList();
     } catch (error) {
-      const action = downloadActions.current.get(model);
-      downloadActions.current.delete(model);
+      const action =
+        error === "Download cancelled"
+          ? downloadActions.current.get(model)
+          : undefined;
       if (action === "cancel") {
         setDownloads((current) =>
           current.filter((task) => task.model !== model),
@@ -741,7 +772,7 @@ export default function App() {
                 state: action === "pause" ? "paused" : "error",
                 message:
                   action === "pause"
-                    ? t("Download paused")
+                    ? "Download paused"
                     : detail
                       ? `${t("Download failed")}: ${detail.slice(0, 512)}`
                       : t("Download failed"),
@@ -749,29 +780,34 @@ export default function App() {
             : task,
         ),
       );
-    }
-  }
-
-  async function pauseDownload(model: string) {
-    downloadActions.current.set(model, "pause");
-    try {
-      await invoke("ollama_cancel_pull", { modelName: model });
-    } catch {
+    } finally {
       downloadActions.current.delete(model);
     }
   }
 
-  async function cancelDownload(model: string) {
-    downloadActions.current.set(model, "cancel");
+  async function stopDownload(model: string, action: "pause" | "cancel") {
+    const task = downloads.find((item) => item.model === model);
+    if (!task || downloadActions.current.has(model)) return;
+    if (task.state === "paused" || task.state === "error") {
+      if (action === "cancel")
+        setDownloads((current) =>
+          current.filter((item) => item.model !== model),
+        );
+      return;
+    }
+    if (task.state === "completed") return;
+    downloadActions.current.set(model, action);
     try {
+      // Only the pull promise decides the outcome. A late cancel response
+      // must never remove a new attempt or a successfully finished pull.
       await invoke("ollama_cancel_pull", { modelName: model });
-      setDownloads((current) => current.filter((task) => task.model !== model));
     } catch {
       downloadActions.current.delete(model);
     }
   }
 
   async function changeModelState(name: string, loaded: boolean) {
+    runningRequest.current++;
     setModelAction({ name, action: loaded ? "loading" : "unloading" });
     setActionError(false);
     try {
@@ -781,21 +817,11 @@ export default function App() {
     } catch {
       // The request outcome can be uncertain; the runtime query decides the state.
     }
-    try {
-      const currentModels = await invoke<RunningModel[]>(
-        "ollama_running_models",
-      );
-      setRunningModels({ state: "loaded", models: currentModels });
-      setActionError(
-        currentModels.some((runningModel) => runningModel.name === name) !==
-          loaded,
-      );
-    } catch {
-      setRunningModels({ state: "error" });
-      setActionError(true);
-    } finally {
-      setModelAction(null);
-    }
+    const currentModels = await queryRunning();
+    setActionError(
+      currentModels?.some((model) => model.name === name) !== loaded,
+    );
+    setModelAction(null);
   }
 
   function openModel(name: string) {
@@ -815,7 +841,7 @@ export default function App() {
       ? runningModels.state === "loaded"
         ? runningModels.models.map((model) => ({
             name: model.name,
-            size: null,
+            size: model.size,
             modifiedAt: null,
           }))
         : []
@@ -834,6 +860,13 @@ export default function App() {
   const inspected = isModelView
     ? visibleModels.find((m) => m.name === selectedModel)
     : undefined;
+  const selectedRuntime =
+    watchingRuntime && runningModels.state === "loaded"
+      ? runningModels.models.find((item) => item.name === selectedModel)
+      : undefined;
+  const activeDownloads = downloads.filter(
+    (task) => task.state === "queued" || task.state === "downloading",
+  ).length;
   const navGroups = [
     {
       label: "MODELS",
@@ -915,6 +948,9 @@ export default function App() {
                   <span>{t(name)}</span>
                   {name === "Installed models" && models.state === "loaded" && (
                     <small>{models.models.length}</small>
+                  )}
+                  {name === "Downloads" && activeDownloads > 0 && (
+                    <small>{activeDownloads}</small>
                   )}
                   {name === "Running models" &&
                     runningModels.state === "loaded" && (
@@ -1016,7 +1052,11 @@ export default function App() {
             )}
             {isModelView && connection.state === "connected" && (
               <div
-                className={installed ? "models installed-models" : "models"}
+                className={
+                  installed
+                    ? "models installed-models"
+                    : "models running-models"
+                }
                 aria-labelledby="models-title"
               >
                 <div className="models-heading">
@@ -1070,6 +1110,11 @@ export default function App() {
                       `${visibleModels.length} / `}
                     {sourceModels.length} {t("models")}
                   </span>
+                  {watchingRuntime && (
+                    <span className="runtime-poll">
+                      {t("Updates every 5 seconds")}
+                    </span>
+                  )}
                 </div>
                 {installed && notice && (
                   <div
@@ -1166,10 +1211,21 @@ export default function App() {
                           <span className="inventory-date">{t("Updated")}</span>
                         </>
                       ) : (
-                        <span>{t("Size / Updated")}</span>
+                        <>
+                          <span>{t("Memory")}</span>
+                          <span className="runtime-vram">
+                            {t("GPU memory")}
+                          </span>
+                          <span className="runtime-context">
+                            {t("Context window")}
+                          </span>
+                          <span className="runtime-expiry">
+                            {t("Auto-unload")}
+                          </span>
+                        </>
                       )}
-                      <span>{t("Runtime")}</span>
-                      {installed && <span>{t("Action")}</span>}
+                      {installed && <span>{t("Runtime")}</span>}
+                      <span>{t("Action")}</span>
                     </div>
                     <ul className="model-list">
                       {visibleModels.map((model) => {
@@ -1253,35 +1309,32 @@ export default function App() {
                                     </span>
                                   </span>
                                 ) : (
-                                  (size || modifiedAt || running) && (
-                                    <span className="model-metadata">
-                                      {size && <span>{size}</span>}
-                                      {modifiedAt && <span>{modifiedAt}</span>}
-                                      {running && (
-                                        <span className="loaded-label">
-                                          {t("Loaded")}
-                                        </span>
-                                      )}
-                                      {running?.sizeVram !== null &&
-                                        running?.sizeVram !== undefined && (
-                                          <span>
-                                            {formatSize(
-                                              running.sizeVram,
-                                              locale,
-                                            )}{" "}
-                                            VRAM
-                                          </span>
-                                        )}
+                                  <span className="model-metadata">
+                                    <span>{size ?? "—"}</span>
+                                    <span className="runtime-vram">
+                                      {formatSize(
+                                        running?.sizeVram ?? null,
+                                        locale,
+                                      ) ?? "—"}
                                     </span>
-                                  )
+                                    <span className="runtime-context">
+                                      {running?.contextLength
+                                        ? running.contextLength.toLocaleString(
+                                            locale,
+                                          )
+                                        : "—"}
+                                    </span>
+                                    <span className="runtime-expiry">
+                                      {formatModifiedAt(
+                                        running?.expiresAt ?? null,
+                                        locale,
+                                      ) ?? "—"}
+                                    </span>
+                                  </span>
                                 )}
                               </button>
                               <button
-                                className={
-                                  installed
-                                    ? "runtime-button local-runtime"
-                                    : "runtime-button"
-                                }
+                                className="runtime-button local-runtime"
                                 type="button"
                                 disabled={actionDisabled}
                                 aria-label={
@@ -1353,8 +1406,13 @@ export default function App() {
                 loadMoreCatalog={loadMoreCatalog}
                 downloads={downloads}
                 startDownload={downloadModel}
-                pauseDownload={pauseDownload}
-                cancelDownload={cancelDownload}
+                pauseDownload={(model) => void stopDownload(model, "pause")}
+                cancelDownload={(model) => void stopDownload(model, "cancel")}
+                clearCompleted={() =>
+                  setDownloads((current) =>
+                    current.filter((task) => task.state !== "completed"),
+                  )
+                }
               />
             )}
           </section>
@@ -1376,6 +1434,35 @@ export default function App() {
                 <div className="models-heading">
                   <h2 id="details-title">{selectedModel}</h2>
                 </div>
+                {selectedRuntime && (
+                  <dl className="detail-list">
+                    <div>
+                      <dt>{t("Memory")}</dt>
+                      <dd>{formatSize(selectedRuntime.size, locale) ?? "—"}</dd>
+                    </div>
+                    <div>
+                      <dt>{t("GPU memory")}</dt>
+                      <dd>
+                        {formatSize(selectedRuntime.sizeVram, locale) ?? "—"}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>{t("Context window")}</dt>
+                      <dd>
+                        {selectedRuntime.contextLength?.toLocaleString(
+                          locale,
+                        ) ?? "—"}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>{t("Auto-unload")}</dt>
+                      <dd>
+                        {formatModifiedAt(selectedRuntime.expiresAt, locale) ??
+                          "—"}
+                      </dd>
+                    </div>
+                  </dl>
+                )}
                 {installed && inspected.digest && (
                   <code className="local-model-id" title={inspected.digest}>
                     ID · {inspected.digest.slice(0, 12)}

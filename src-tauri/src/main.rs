@@ -48,7 +48,7 @@ impl PullControl {
 
     fn finish(&self) {
         self.finished.store(true, Ordering::Release);
-        self.finish_notify.notify_one();
+        self.finish_notify.notify_waiters();
     }
 
     async fn cancelled(&self) {
@@ -530,7 +530,9 @@ struct ModelDetails {
 #[derive(Debug, PartialEq)]
 struct RunningModel {
     name: String,
+    size: Option<u64>,
     size_vram: Option<u64>,
+    context_length: Option<u64>,
     expires_at: Option<String>,
 }
 
@@ -607,7 +609,11 @@ fn parse_running_models(value: &serde_json::Value) -> Result<Vec<RunningModel>, 
                 .map(str::to_owned);
             Ok(RunningModel {
                 name,
+                size: model.get("size").and_then(serde_json::Value::as_u64),
                 size_vram: model.get("size_vram").and_then(serde_json::Value::as_u64),
+                context_length: model
+                    .get("context_length")
+                    .and_then(serde_json::Value::as_u64),
                 expires_at,
             })
         })
@@ -1176,7 +1182,9 @@ async fn ollama_running_models() -> Result<Vec<serde_json::Value>, String> {
                 .map(|model| {
                     serde_json::json!({
                         "name": model.name,
+                        "size": model.size,
                         "sizeVram": model.size_vram,
+                        "contextLength": model.context_length,
                         "expiresAt": model.expires_at,
                     })
                 })
@@ -1605,6 +1613,20 @@ mod tests {
         });
     }
 
+    #[tokio::test]
+    async fn finishing_a_pull_releases_all_cancel_waiters() {
+        let control = PullControl::new();
+        let wait = async {
+            tokio::join!(control.wait_finished(), control.wait_finished(), async {
+                tokio::task::yield_now().await;
+                control.finish();
+            });
+        };
+        tokio::time::timeout(Duration::from_secs(1), wait)
+            .await
+            .unwrap();
+    }
+
     #[test]
     fn missing_executable_returns_an_error_and_can_be_retried() {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -1738,13 +1760,17 @@ mod tests {
         let parsed = parse_running_models(&serde_json::json!({
             "models": [{
                 "name": "alpha:latest",
+                "size": 8192,
                 "size_vram": 4096,
+                "context_length": 2048,
                 "expires_at": "2026-11-12T12:00:00Z"
             }]
         }))
         .unwrap();
         assert_eq!(parsed.len(), 1);
         assert_eq!(parsed[0].name, "alpha:latest");
+        assert_eq!(parsed[0].size, Some(8192));
+        assert_eq!(parsed[0].context_length, Some(2048));
         assert_eq!(parsed[0].size_vram, Some(4096));
         assert_eq!(
             parsed[0].expires_at.as_deref(),

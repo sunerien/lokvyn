@@ -297,6 +297,46 @@ describe("installed models", () => {
     expect(screen.queryByText(/Model state could not be confirmed/)).toBeNull();
   });
 
+  it("updates runtime metrics on entry and drops expired models while the view is open", async () => {
+    let running = false;
+    vi.mocked(invoke).mockImplementation(async (command) => {
+      if (command === "ollama_connection") return "0.1.0";
+      if (command === "ollama_running_models" && running)
+        return [
+          {
+            name: "external:latest",
+            size: 2147483648,
+            sizeVram: 1073741824,
+            contextLength: 8192,
+            expiresAt: "2027-03-12T14:03:00Z",
+          },
+        ];
+      return [];
+    });
+    render(<App />);
+    await screen.findByText("No models installed");
+    vi.useFakeTimers();
+    running = true;
+    await act(async () => {
+      fireEvent.click(
+        screen.getByRole("button", { name: "Navigate to Running models" }),
+      );
+    });
+    expect(screen.getByText("2 GiB")).toBeTruthy();
+    expect(screen.getByText("1 GiB")).toBeTruthy();
+    expect(screen.getByText("8,192")).toBeTruthy();
+    expect(screen.getByText(/2027/)).toBeTruthy();
+    running = false;
+    await act(() => vi.advanceTimersByTimeAsync(5000));
+    expect(screen.getByText("No models running")).toBeTruthy();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Navigate to Downloads" }),
+    );
+    vi.mocked(invoke).mockClear();
+    await act(() => vi.advanceTimersByTimeAsync(10000));
+    expect(invoke).not.toHaveBeenCalledWith("ollama_running_models");
+  });
+
   it("loads a model and disables conflicting actions while pending", async () => {
     let resolveLoad: (() => void) | undefined;
     let running = false;
@@ -1626,6 +1666,7 @@ describe("desktop workspace", () => {
     vi.mocked(invoke).mockImplementation(async (command) => {
       if (command === "ollama_connection") return "0.1.0";
       if (command === "ollama_models") return [ollamaModel("local:4b")];
+      if (command === "ollama_catalog_overview") return { readme: [] };
       if (command === "ollama_catalog")
         return {
           models: [
@@ -2059,6 +2100,13 @@ describe("desktop workspace", () => {
     );
     expect(await screen.findByText("Download complete")).toBeTruthy();
     expect(screen.getByText("completed")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Clear completed" }));
+    expect(screen.getByText("No download tasks")).toBeTruthy();
+    expect(
+      vi
+        .mocked(invoke)
+        .mock.calls.some(([key]) => key === "ollama_manage_model"),
+    ).toBe(false);
   });
 
   it("opens catalog details on demand, keeps version selection and restores the list", async () => {
@@ -2781,6 +2829,10 @@ describe("desktop workspace", () => {
       screen.getByRole("button", { name: "Navigate to Downloads" }),
     );
     expect(await screen.findByText(/model not found: qwen3/)).toBeTruthy();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Remove task qwen3:8b" }),
+    );
+    expect(screen.getByText("No download tasks")).toBeTruthy();
   });
 
   it("pauses and resumes a model download", async () => {
@@ -2835,6 +2887,61 @@ describe("desktop workspace", () => {
     fireEvent.click(screen.getByRole("button", { name: "Resume qwen3" }));
     await waitFor(() => expect(pullCount).toBe(2));
     expect(screen.getByText("Downloading")).toBeTruthy();
+  });
+
+  it("removes a paused task without cancelling the same backend pull twice", async () => {
+    let rejectPull: ((error: string) => void) | undefined;
+    vi.mocked(invoke).mockImplementation(async (command) => {
+      if (command === "ollama_connection") return "0.1.0";
+      if (command === "ollama_catalog")
+        return {
+          models: [
+            {
+              name: "sample",
+              description: "Small",
+              capabilities: [],
+              sizes: ["1b"],
+              variants: [{ tag: "1b", downloadSize: null }],
+            },
+          ],
+          page: 1,
+          hasMore: false,
+        };
+      if (command === "ollama_pull_model")
+        return new Promise((_, reject) => {
+          rejectPull = reject;
+        });
+      if (command === "ollama_cancel_pull") {
+        if (!rejectPull) throw new Error("No active download for this model");
+        rejectPull("Download cancelled");
+        rejectPull = undefined;
+      }
+      return [];
+    });
+    render(<App />);
+    fireEvent.click(
+      screen.getByRole("button", { name: "Navigate to Discover" }),
+    );
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Download sample" }),
+    );
+    await confirmDownload();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Navigate to Downloads" }),
+    );
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Pause sample:1b" }),
+    );
+    await screen.findByRole("button", { name: "Resume sample:1b" });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Cancel download sample:1b" }),
+    );
+    expect(
+      vi
+        .mocked(invoke)
+        .mock.calls.filter(([cmd]) => cmd === "ollama_cancel_pull"),
+    ).toHaveLength(1);
+    expect(screen.getByText("No download tasks")).toBeTruthy();
   });
 
   it("cancels and removes a model download task", async () => {
@@ -2953,8 +3060,13 @@ describe("desktop workspace", () => {
         (handler as (event: { payload: typeof payload }) => void)({ payload });
       return Promise.resolve(() => {});
     });
-    vi.mocked(invoke).mockImplementation((command) =>
-      Promise.resolve(
+    let finish: (() => void) | undefined;
+    vi.mocked(invoke).mockImplementation((command) => {
+      if (command === "ollama_pull_model")
+        return new Promise<void>((resolve) => {
+          finish = resolve;
+        });
+      return Promise.resolve(
         command === "ollama_connection"
           ? "0.1.0"
           : command === "ollama_catalog"
@@ -2973,8 +3085,8 @@ describe("desktop workspace", () => {
                 hasMore: false,
               }
             : [],
-      ),
-    );
+      );
+    });
     render(<App />);
     await waitFor(() => expect(reportProgress).toBeTypeOf("function"));
     fireEvent.click(
@@ -3008,6 +3120,20 @@ describe("desktop workspace", () => {
     expect(screen.getByRole("progressbar").getAttribute("aria-valuenow")).toBe(
       "30",
     );
+    expect(screen.getByText("30%")).toBeTruthy();
+    await act(async () => finish?.());
+    expect(screen.getByText("Download complete")).toBeTruthy();
+    act(() =>
+      reportProgress?.({
+        model: "qwen3:8b",
+        status: "downloading",
+        message: "stale progress",
+        completed: 4,
+        total: 10,
+      }),
+    );
+    expect(screen.queryByRole("progressbar")).toBeNull();
+    expect(screen.getByText("Download complete")).toBeTruthy();
   });
 
   it("summarizes actual local model counts in the sidebar", async () => {

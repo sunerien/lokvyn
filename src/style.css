@@ -1594,18 +1594,38 @@ h1 {
 .catalog-loading {
   color: var(--ink);
 }
+.download-toolbar {
+  justify-content: flex-start;
+  flex-wrap: wrap;
+  border-bottom: 1px solid var(--line);
+}
+.download-toolbar h2 {
+  margin: 0;
+  font-size: 13px;
+  color: var(--ink);
+}
+.download-toolbar .text-button {
+  margin-left: auto;
+}
 .download-list {
+  container-type: inline-size;
   display: grid;
-  gap: 10px;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 .download-item {
   display: grid;
-  gap: 8px;
-  padding: 12px 0;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 16px;
+  padding: 16px 0;
   border-bottom: 1px solid var(--line);
+}
+.download-info {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
 }
 .download-item-heading,
 .download-item-detail {
@@ -1620,8 +1640,16 @@ h1 {
   overflow-wrap: anywhere;
 }
 .download-item-detail {
-  color: var(--muted);
-  font-size: 11px;
+  color: var(--subtle);
+  font-size: 12px;
+  flex-wrap: wrap;
+  row-gap: 4px;
+  overflow-wrap: anywhere;
+}
+.download-bytes {
+  display: flex;
+  gap: 10px;
+  font-variant-numeric: tabular-nums;
 }
 .download-state {
   flex: 0 0 auto;
@@ -1663,8 +1691,14 @@ h1 {
     transform: translateX(230%);
   }
 }
-.download-item > button {
-  justify-self: start;
+@container (max-width: 540px) {
+  .download-item {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+  .download-item-actions:empty {
+    display: none;
+  }
 }
 .download-item-actions {
   display: flex;
@@ -2237,14 +2271,8 @@ h1 {
   .table-header {
     grid-template-columns: minmax(0, 1fr) 74px 30px;
   }
-  .models:not(.installed-models) .table-header span:nth-child(2) {
-    display: none;
-  }
   .model-select {
     grid-template-columns: minmax(0, 1fr) 74px;
-  }
-  .models:not(.installed-models) .model-metadata > span:not(.loaded-label) {
-    display: none;
   }
   .footer-end {
     display: none;
