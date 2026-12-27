@@ -912,7 +912,7 @@ export default function WorkspaceViews({
         <div className="section-toolbar download-toolbar">
           <h2>{t("Download queue")}</h2>
           <span>
-            {downloads.length} {t("tasks")}
+            {downloads.length} {t(downloads.length === 1 ? "task" : "tasks")}
           </span>
           {downloads.some((task) => task.state === "completed") && (
             <button

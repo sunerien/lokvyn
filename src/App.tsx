@@ -268,6 +268,47 @@ export default function App() {
     };
   }, [attempt]);
 
+  // A manual connection attempt takes precedence over an older background probe.
+  const watchConnection =
+    view === "Settings" && connection.state !== "connecting";
+  useEffect(() => {
+    if (!watchConnection) return;
+    let active = true;
+    let pending = false;
+    async function probe() {
+      if (document.hidden || pending) return;
+      pending = true;
+      try {
+        const version = await invoke<string>("ollama_probe");
+        if (!active || document.hidden) return;
+        // Keep the same object on success to avoid refreshing both inventories.
+        setConnection((current) =>
+          current.state === "connected" && current.version === version
+            ? current
+            : { state: "connected", version },
+        );
+      } catch {
+        if (active && !document.hidden)
+          setConnection((current) =>
+            current.state === "unavailable"
+              ? current
+              : { state: "unavailable" },
+          );
+      } finally {
+        pending = false;
+      }
+    }
+    const timer = window.setInterval(probe, 5000);
+    window.addEventListener("focus", probe);
+    document.addEventListener("visibilitychange", probe);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+      window.removeEventListener("focus", probe);
+      document.removeEventListener("visibilitychange", probe);
+    };
+  }, [watchConnection]);
+
   const inventoryRequest = useRef(0);
   const refreshInstalled = useCallback((signal?: AbortSignal) => {
     const id = ++inventoryRequest.current;
@@ -1099,7 +1140,8 @@ export default function App() {
                   <span>
                     {visibleModels.length !== sourceModels.length &&
                       `${visibleModels.length} / `}
-                    {sourceModels.length} {t("models")}
+                    {sourceModels.length}{" "}
+                    {t(sourceModels.length === 1 ? "model" : "models")}
                   </span>
                   {watchingRuntime && (
                     <span className="runtime-poll">
