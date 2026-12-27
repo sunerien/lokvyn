@@ -8,7 +8,7 @@ The current application can detect a local Ollama service, list installed models
 
 The application connects to Ollama at `127.0.0.1:11434`. Chat uses installed local models with text completion support. Conversations are scoped to a model name and digest. If the original model is unavailable, saved messages remain readable offline. Drafts live in memory until exit. Other model services and configurable service addresses remain outside this implementation.
 
-The MVP target is macOS, matching the documented development and CI environment. Windows and Linux are not MVP targets. The MVP is a developer-run desktop application; installers, signing, and public distribution are deferred until there is a concrete release requirement.
+The MVP target is macOS. The [release workflow](releases.md) packages an Apple Silicon DMG and checks the app inside it. Windows and Linux are not MVP targets.
 
 ## Technology Decisions
 
@@ -58,7 +58,7 @@ The original MVP proposal predates the current chat and model management feature
 - **Included:** connection status and retry; installed-model listing and refresh; per-model loaded status and load/unload controls; read-only model metadata and configuration; loading, empty, and failure feedback.
 - **Excluded:** chat, model download or deletion, conversation history, settings persistence, configurable or remote Ollama addresses, other model services, and a generic provider framework.
 - **Target:** macOS for MVP development and validation. This is not a claim of Windows or Linux support.
-- **Distribution:** run from the documented development workflow. Installers, code signing, and public distribution are deferred.
+- **Distribution:** build locally or use a manual workflow for testing. Public release builds require Developer ID signing and Apple notarization.
 - **Storage:** the original proposal relied on transient UI state. See the current persistence choices above.
 - **Network boundary:** Rust makes bounded requests to `127.0.0.1:11434`; do not add remote targets or address overrides without a new product and security review.
 
