@@ -20,7 +20,13 @@ For a test build on GitHub, choose **Actions → macOS release → Run workflow*
 
 Before the first release, restrict creation, modification and deletion of `v*` tags to trusted maintainers using a repository ruleset. Protect `main` and review changes to the workflow and build scripts. The workflow uses the built-in GitHub token. Only the publish job requests write access to repository contents.
 
-Configure these Actions secrets for [Tauri macOS signing](https://v2.tauri.app/distribute/sign/macos/). Keep private keys and passwords out of project files.
+Signing is independent of the release channel. The same rules apply to stable and prerelease tags.
+
+- **No Apple secrets** — Tauri uses the ad hoc identity `-`. The workflow checks for an ad hoc signature and adds a warning and [installation instructions](../README.md#installation) to the release notes. Apple has not notarized this build. Gatekeeper may block it.
+- **All six secrets** — The workflow requires a Developer ID Application signature, a stapled notarization ticket and a successful Gatekeeper assessment. A failed signing or verification step stops the release.
+- **Partial configuration** — The workflow stops before bundling and names the missing secrets. It never retries a failed Developer ID build with ad hoc signing.
+
+To use [Tauri macOS signing](https://v2.tauri.app/distribute/sign/macos/), configure all six Actions secrets below before tagging. Keep private keys and passwords out of project files. Removing all six secrets returns future tag builds to ad hoc signing.
 
 | Secret                       | Value                                                                                                     |
 | ---------------------------- | --------------------------------------------------------------------------------------------------------- |
@@ -36,7 +42,7 @@ Configure these Actions secrets for [Tauri macOS signing](https://v2.tauri.app/d
 1. Update the same version in `package.json`, `src-tauri/Cargo.toml` and `src-tauri/tauri.conf.json`. Refresh both lockfiles. Keep the existing bundle identifier unless a data migration is planned.
 2. Merge the reviewed changes and wait for the push CI run on that exact `main` commit to pass. Test a preview on a clean Mac, including first launch, missing Ollama, connection, downloads, chat and restart.
 3. Only when ready to publish, push a **new** tag matching the version with a `v` prefix on that commit. A tag such as `v0.1.0` creates a public release. Tags ending in `-alpha.N`, `-beta.N` or `-rc.N` create public prereleases that are excluded from Latest. Branch pushes, pull requests and manual builds do not publish.
-4. The workflow builds the app, signs and notarizes it, verifies the mounted DMG and checks the app's version, architecture, signature, stapled ticket and Gatekeeper assessment. It checks the SHA-256 file and tag again before creating a GitHub Release with generated notes, the DMG and its checksum.
+4. The workflow verifies the DMG, mounts it read-only and checks the bundled app's version, arm64 architecture, signature integrity and expected signing identity. It applies the additional Developer ID checks above when configured. It generates and verifies a SHA-256 file, then checks the downloaded artifact against that file and rechecks the tag before creating a GitHub Release with generated notes, the DMG and its checksum.
 5. Download both files into the same directory, run `shasum -a 256 -c Lokvyn_*.dmg.sha256` and check installation and launch on a clean Mac.
 
-If CI was pending or credentials were missing, fix the problem and rerun the failed tag workflow. A manual dispatch only builds a preview. If an upload fails, inspect any draft and assets before retrying. Keep published tags and assets immutable and ship fixes under a new version.
+If CI was pending or the signing configuration was incomplete, fix the problem and rerun the failed tag workflow. A manual dispatch only builds a preview. If an upload fails, inspect any draft and assets before retrying. Keep published tags and assets immutable and ship fixes under a new version.
