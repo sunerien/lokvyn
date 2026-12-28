@@ -137,6 +137,27 @@ describe("Ollama connection", () => {
 });
 
 describe("installed models", () => {
+  it("uses the total for the noun in installed and running model counts", async () => {
+    vi.mocked(invoke).mockImplementation(async (command) => {
+      if (command === "ollama_connection") return "0.1.0";
+      if (command === "ollama_models")
+        return [ollamaModel("a"), ollamaModel("b")];
+      if (command === "ollama_running_models") return [{ name: "a" }];
+      return [];
+    });
+    render(<App />);
+    await screen.findByText("2 models");
+    fireEvent.change(
+      screen.getByRole("searchbox", { name: "Search installed models" }),
+      { target: { value: "a" } },
+    );
+    expect(screen.getByText("1 / 2 models")).toBeTruthy();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Navigate to Running models" }),
+    );
+    expect(await screen.findByText("1 model")).toBeTruthy();
+  });
+
   it("shows loading while models are being fetched", async () => {
     vi.mocked(invoke).mockImplementation((command) =>
       command === "ollama_connection"
@@ -2109,7 +2130,9 @@ describe("desktop workspace", () => {
     );
     expect(await screen.findByText("Download complete")).toBeTruthy();
     expect(screen.getByText("completed")).toBeTruthy();
+    expect(screen.getByText("1 task")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Clear completed" }));
+    expect(screen.getByText("0 tasks")).toBeTruthy();
     expect(screen.getByText("No download tasks")).toBeTruthy();
     expect(
       vi
@@ -3446,6 +3469,84 @@ describe("workspace preferences", () => {
     fireEvent.click(screen.getByRole("combobox", { name }));
     fireEvent.click(screen.getByRole("option", { name: option }));
   }
+  it("tracks external stops and restarts in Settings without starting Ollama or reloading unchanged inventories", async () => {
+    vi.useFakeTimers();
+    let version: string | null = "0.1.0";
+    vi.mocked(invoke).mockImplementation(async (command) => {
+      if (command === "ollama_connection") return "0.1.0";
+      if (command === "ollama_probe") {
+        if (!version) throw new Error("offline");
+        return version;
+      }
+      return [];
+    });
+    await act(async () => {
+      render(<App />);
+    });
+    openSettings();
+    vi.mocked(invoke).mockClear();
+    const tick = () => act(() => vi.advanceTimersByTimeAsync(5000));
+    await tick();
+    expect(invoke).toHaveBeenCalledWith("ollama_probe");
+    expect(invoke).toHaveBeenCalledTimes(1);
+    version = null;
+    await tick();
+    expect(screen.getByText("Unavailable")).toBeTruthy();
+    expect(screen.getByText("Disconnected")).toBeTruthy();
+    expect(screen.queryByText("Version 0.1.0")).toBeNull();
+    version = "0.2.0";
+    await act(async () => {
+      window.dispatchEvent(new Event("focus"));
+    });
+    expect(screen.getByText("Ollama 0.2.0")).toBeTruthy();
+    expect(screen.getByText("Version 0.2.0")).toBeTruthy();
+    expect(invoke).toHaveBeenCalledWith("ollama_models");
+    expect(invoke).toHaveBeenCalledWith("ollama_running_models");
+    expect(invoke).not.toHaveBeenCalledWith("ollama_connection");
+  });
+
+  it("skips hidden and overlapping probes and ignores stale results after a manual check", async () => {
+    vi.useFakeTimers();
+    await act(async () => {
+      render(<App />);
+    });
+    openSettings();
+    const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+    try {
+      vi.mocked(invoke).mockClear();
+      await act(() => vi.advanceTimersByTimeAsync(10000));
+      expect(invoke).not.toHaveBeenCalled();
+      hidden.mockReturnValue(false);
+      let finish!: (value: string) => void;
+      vi.mocked(invoke).mockReturnValueOnce(
+        new Promise<string>((resolve) => {
+          finish = resolve;
+        }),
+      );
+      document.dispatchEvent(new Event("visibilitychange"));
+      await act(() => vi.advanceTimersByTimeAsync(5000));
+      expect(invoke).toHaveBeenCalledTimes(1);
+      expect(screen.getByText("Connected")).toBeTruthy();
+      vi.mocked(invoke).mockResolvedValueOnce("0.3.0");
+      await act(async () => {
+        fireEvent.click(
+          screen.getByRole("button", { name: "Test connection" }),
+        );
+      });
+      await act(async () => finish("0.1.0"));
+      expect(screen.getByText("Version 0.3.0")).toBeTruthy();
+      fireEvent.click(
+        screen.getByRole("button", { name: "Navigate to Downloads" }),
+      );
+      vi.mocked(invoke).mockClear();
+      window.dispatchEvent(new Event("focus"));
+      await act(() => vi.advanceTimersByTimeAsync(10000));
+      expect(invoke).not.toHaveBeenCalledWith("ollama_probe");
+    } finally {
+      hidden.mockRestore();
+    }
+  });
+
   it("opens the selected startup page on restart including the lazy Chat view", async () => {
     const { unmount } = render(<App />);
     await screen.findByText("Connected");
