@@ -50,6 +50,8 @@ jobs:
     needs: prepare
     runs-on: macos-15
     timeout-minutes: 60
+    outputs:
+      signing: ${{ steps.bundle.outputs.signing }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -63,7 +65,8 @@ jobs:
       - name: Bundle a local preview
         if: github.event_name == 'workflow_dispatch'
         run: npm run tauri -- bundle --ci
-      - name: Sign and notarize the release
+      - name: Bundle the release with ad hoc or Developer ID signing
+        id: bundle
         if: github.event_name == 'push'
         env:
           APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
@@ -72,18 +75,11 @@ jobs:
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-        run: |
-          for key in APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID; do
-            if [[ -z "${!key}" ]]; then
-              echo "::error::Missing release secret $key"
-              exit 1
-            fi
-          done
-          npm run tauri -- bundle --ci
+        run: bash scripts/bundle-macos.sh
       - name: Verify the app inside the DMG and generate its checksum
         env:
-          MODE: ${{ needs.prepare.outputs.mode }}
-        run: bash scripts/verify-macos.sh "$MODE"
+          SIGNING: ${{ github.event_name == 'workflow_dispatch' && 'preview' || steps.bundle.outputs.signing }}
+        run: bash scripts/verify-macos.sh "$SIGNING"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: Lokvyn-macOS-arm64
@@ -107,12 +103,20 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           MODE: ${{ needs.prepare.outputs.mode }}
+          SIGNING: ${{ needs.package.outputs.signing }}
         run: |
           tag=$GITHUB_REF_NAME
           dmg="Lokvyn_${tag#v}_aarch64.dmg"
-          sha256sum --check "$dmg.sha256"
+          sha256sum "$dmg" | cmp - "$dmg.sha256"
           test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_REF" --jq .sha)" = "$GITHUB_SHA"
           flags=()
+          case "$SIGNING" in
+            adhoc)
+              flags+=(--notes "This Apple Silicon build is ad hoc signed and has not been notarized by Apple. macOS may block it. [Verify the download and review the installation instructions](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/README.md#installation) before opening it.")
+              ;;
+            developer-id) ;;
+            *) exit 1 ;;
+          esac
           case "$MODE" in
             prerelease) flags+=(--prerelease --latest=false) ;;
             stable) ;;

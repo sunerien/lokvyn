@@ -2,6 +2,27 @@
 
 Lokvyn is a desktop GUI for local Ollama. You can discover and download models, search installed models by name, parameter count or quantization, and filter by running status. A single refresh updates both the installed list and the running status. Select a model to inspect its metadata and configuration, load or unload it, or manage its local name.
 
+## Installation
+
+Lokvyn targets **Apple Silicon Macs**. Install [Ollama](https://ollama.com/download/mac) separately to use models. The disk image contains only Lokvyn.
+
+1. Download the `.dmg` and its matching `.dmg.sha256` file from the same [GitHub release](https://github.com/sunerien/lokvyn/releases). Keep both files in Downloads with their original names.
+2. In Terminal, replace `0.1.0` below with the version you downloaded and run the following commands.
+
+   ```sh
+   cd ~/Downloads
+   shasum -a 256 -c Lokvyn_0.1.0_aarch64.dmg.sha256
+   ```
+
+3. Continue only if the expected DMG filename is followed by `OK`. If verification fails, discard both files. A matching checksum confirms the download matches the published file. It cannot establish who published it or whether the app is safe.
+4. Open the DMG, drag Lokvyn to Applications, eject the disk image and open Lokvyn from Applications.
+
+**First launch on macOS.** Releases marked **ad hoc** have no Apple Developer ID signature or Apple notarization. Gatekeeper may block them. If the only warning is that Apple cannot verify the developer or app, proceed only if you trust the source and understand the risk. After the blocked launch, go to **System Settings → Privacy & Security** and use **Open Anyway** for Lokvyn if available. See [Apple’s guidance](https://support.apple.com/en-us/102445).
+
+If macOS reports malware, damage or tampering, stop. Do not disable Gatekeeper or remove quarantine attributes.
+
+## Using Lokvyn
+
 Open a model in Chat or select one from the Chat toolbar. Chat supports installed local models that report text completion capability. Press Enter to send, or Shift + Enter for a new line. Replies render Markdown as they stream, including lists, headings, quotes, code blocks and tables. Copying a reply preserves the original Markdown. Links and image descriptions appear as text without loading external content. You can stop generation, retry an interrupted reply, or copy a response. Only completed turns are sent with your next message.
 
 New chat starts a separate conversation. Open Chat history to search by title or model, continue a conversation, delete one chat or clear all chats. Each title comes from the first prompt. A chat is read-only when the original model is missing or its digest has changed. You can also read history while Ollama is offline.
