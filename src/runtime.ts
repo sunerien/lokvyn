@@ -12,9 +12,16 @@ export function serviceInfo(value: string | ServiceInfo): ServiceInfo {
 
 export type Setup =
   | { phase: "download"; received: number; total: number }
-  | { phase: "verify" | "starting" | "prepare" };
+  | { phase: "verify" | "starting" | "prepare" | "waiting" | "activate" };
 
 const messages: Record<string, string> = {
+  updateRateLimit: "GitHub’s update check limit was reached. Try again later.",
+  updateIncompatible:
+    "This release is outside the supported stable engine series.",
+  updateRolledBack: "Update failed. The previous engine is running again.",
+  updateRecovery:
+    "Automatic recovery failed. Check the local service, then start the previous engine from Settings.",
+  updateChanged: "The available release changed. Check again before updating.",
   runtimeInUse:
     "Wait for active requests and downloads to finish before restarting or stopping Ollama.",
   runtimeStop: "Could not stop Ollama. Check the service and retry.",

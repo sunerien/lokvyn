@@ -1,4 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
+import { Channel, invoke } from "@tauri-apps/api/core";
 import { getVersion } from "@tauri-apps/api/app";
 import {
   lazy,
@@ -183,11 +183,57 @@ export default function App() {
   });
   // Changing a preference alone must not restart or stop a running service.
   const [controlling, setControlling] = useState(false);
+  const [upgrading, setUpgrading] = useState<Setup>();
+  const [updated, setUpdated] = useState(false);
   const [serviceError, setServiceError] = useState<string>();
+  async function upgrade(version: string) {
+    if (
+      controlling ||
+      connection.state !== "connected" ||
+      connection.source !== "managed" ||
+      !connection.owner
+    )
+      return;
+    setControlling(true);
+    setUpdated(false);
+    setServiceError(undefined);
+    setUpgrading({ phase: "prepare" });
+    const progress = new Channel<Setup>();
+    let active = true;
+    progress.onmessage = (step) => {
+      if (active) setUpgrading(step);
+    };
+    try {
+      const next = await invoke<ServiceInfo>("runtime_upgrade", {
+        owner: connection.owner,
+        version,
+        progress,
+      });
+      setConnection({ state: "connected", ...next });
+      setUpdated(true);
+    } catch (error) {
+      const reason =
+        error === "runtimeCancelled"
+          ? "Update cancelled. The existing engine is unchanged."
+          : (setupError(error) ?? "Update failed.");
+      setServiceError(reason);
+      try {
+        const next = serviceInfo(await invoke<ServiceInfo>("ollama_probe"));
+        setConnection({ state: "connected", ...next });
+      } catch {
+        setConnection({ state: "unavailable", reason });
+      }
+    } finally {
+      active = false;
+      setControlling(false);
+      setUpgrading(undefined);
+    }
+  }
   async function control(restart: boolean) {
     if (controlling || connection.state !== "connected" || !connection.owner)
       return;
     setControlling(true);
+    setUpdated(false);
     setServiceError(undefined);
     try {
       const next = await invoke<ServiceInfo | null>("runtime_control", {
@@ -215,6 +261,7 @@ export default function App() {
   }
   const [attempt, setAttempt] = useState({ allowStart: autoStart });
   function connect(allowStart: boolean) {
+    setUpdated(false);
     setServiceError(undefined);
     setConnection({ state: "connecting" });
     setAttempt({ allowStart });
@@ -1105,6 +1152,9 @@ export default function App() {
         </div>
         <div className={`workspace-body ${inspected ? "with-inspector" : ""}`}>
           <section className="workspace-content" aria-labelledby="title">
+            {upgrading && (
+              <RuntimeSetup step={upgrading} locale={locale} upgrade />
+            )}
             {connection.state === "connecting" && connection.setup && (
               <RuntimeSetup step={connection.setup} locale={locale} />
             )}
@@ -1117,6 +1167,8 @@ export default function App() {
                 connection={connection}
                 connect={connect}
                 control={control}
+                upgrade={upgrade}
+                updated={updated}
                 controlling={controlling}
                 serviceError={serviceError}
               />

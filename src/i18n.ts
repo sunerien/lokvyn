@@ -407,6 +407,40 @@ const chinese: Record<string, string> = {
   "{seconds} seconds": "{seconds} 秒",
   Manual: "手动",
   "Service status": "服务状态",
+  "This release is outside the supported stable engine series.":
+    "此版本不在支持的稳定引擎版本范围内。",
+  "Update failed. The previous engine is running again.":
+    "更新失败，已恢复运行原版本。",
+  "Automatic recovery failed. Check the local service, then start the previous engine from Settings.":
+    "自动恢复失败。请检查本机服务，再从设置中启动上一版引擎。",
+  "The available release changed. Check again before updating.":
+    "可用版本已变化，请重新检查更新。",
+  "Update cancelled. The existing engine is unchanged.":
+    "已取消更新，保留当前版本。",
+  "Update failed.": "更新失败。",
+  "Engine updated successfully.": "引擎更新成功。",
+  "Checking the new engine…": "正在检测新版引擎…",
+  "Waiting for active requests to finish…": "正在等待当前请求完成…",
+  "Updating Ollama…": "正在更新 Ollama…",
+  "The previous version is kept until the new engine is healthy.":
+    "在新版引擎通过检测前，将保留原版本。",
+  "Cancel update": "取消更新",
+  "The managed engine is up to date.": "托管引擎已是最新版本。",
+  "Unable to check for updates. Check your connection and retry.":
+    "无法检查更新，请检查网络后重试。",
+  "GitHub’s update check limit was reached. Try again later.":
+    "已达到 GitHub 的请求次数限制，请稍后再检查更新。",
+  "Update check failed.": "检查更新失败。",
+  "Check for engine updates when opening Settings":
+    "打开设置时自动检查引擎更新",
+  "Checking for updates…": "正在检查更新…",
+  "Check for engine updates": "检查引擎更新",
+  "Release notes": "版本说明",
+  "Could not open release notes.": "无法打开版本说明。",
+  "Update engine": "更新引擎",
+  "Restart the managed engine after active requests finish? Models and chats will be kept.":
+    "是否在当前请求完成后重启托管引擎？模型和对话会保留。",
+  "Update and restart": "更新并重启",
   "Runtime source": "引擎来源",
   "External service": "外部服务",
   "System installation started by Lokvyn": "系统已安装，由 Lokvyn 启动",

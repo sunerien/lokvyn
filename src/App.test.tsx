@@ -13,6 +13,8 @@ import { getVersion } from "@tauri-apps/api/app";
 import { listen } from "@tauri-apps/api/event";
 import { readCatalogPages, readModelDetails } from "./catalogCache";
 import App from "./App";
+import { IDBFactory } from "fake-indexeddb";
+import { readChat, saveChat } from "./chatStore";
 
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: vi.fn(),
@@ -3591,9 +3593,135 @@ describe("workspace preferences", () => {
     await screen.findByText("Connected");
     openSettings();
     expect(await screen.findByText("External service")).toBeTruthy();
+    expect(
+      screen.queryByRole("button", { name: "Check for engine updates" }),
+    ).toBeNull();
     expect(screen.queryByRole("button", { name: "Stop Ollama" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Restart Ollama" })).toBeNull();
   });
+  it("checks managed releases on demand, requires confirmation and updates the displayed owner", async () => {
+    vi.stubGlobal("indexedDB", new IDBFactory());
+    localStorage.setItem("lokvyn.density", "compact");
+    const turns = [
+      { prompt: "Hello", answer: "Hi", status: "complete" as const },
+    ];
+    await saveChat(
+      {
+        id: "saved",
+        title: "Hello",
+        model: "smollm2:135m",
+        digest: null,
+        updatedAt: Date.now(),
+      },
+      turns,
+    );
+    vi.mocked(invoke).mockImplementation(async (command) => {
+      if (command === "ollama_connection")
+        return { source: "managed", owner: 3, version: "0.40.25" };
+      if (command === "runtime_check")
+        return { version: "0.40.26", size: 199141603 };
+      if (command === "runtime_upgrade")
+        return { source: "managed", owner: 4, version: "0.40.26" };
+      return [];
+    });
+    render(<App />);
+    await screen.findByText("Connected");
+    openSettings();
+    expect(
+      vi.mocked(invoke).mock.calls.some(([c]) => c === "runtime_check"),
+    ).toBe(false);
+    fireEvent.click(
+      screen.getByRole("button", { name: "Check for engine updates" }),
+    );
+    await screen.findByText(/0.40.26.*189.9 MiB/);
+    fireEvent.click(screen.getByRole("button", { name: "Update engine" }));
+    expect(
+      vi.mocked(invoke).mock.calls.some(([c]) => c === "runtime_upgrade"),
+    ).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "Update and restart" }));
+    await screen.findByText("Ollama 0.40.26");
+    expect(invoke).toHaveBeenCalledWith(
+      "runtime_upgrade",
+      expect.objectContaining({ owner: 3, version: "0.40.26" }),
+    );
+    expect(await readChat("saved")).toEqual(turns);
+    expect(localStorage.getItem("lokvyn.density")).toBe("compact");
+  });
+
+  it.each([
+    [
+      "updateRolledBack",
+      "Update failed. The previous engine is running again.",
+    ],
+    [
+      "updateRecovery",
+      "Automatic recovery failed. Check the local service, then start the previous engine from Settings.",
+    ],
+    ["runtimeCancelled", "Update cancelled. The existing engine is unchanged."],
+  ])("explains %s after probing the active service", async (error, message) => {
+    vi.mocked(invoke).mockImplementation(async (command) => {
+      if (command === "ollama_connection")
+        return { source: "managed", owner: 3, version: "0.40.25" };
+      if (command === "runtime_check")
+        return { version: "0.40.26", size: 199141603 };
+      if (command === "runtime_upgrade") throw error;
+      if (command === "ollama_probe") {
+        if (error === "updateRecovery") throw "offline";
+        return { source: "managed", owner: 5, version: "0.40.25" };
+      }
+      return [];
+    });
+    render(<App />);
+    await screen.findByText("Connected");
+    openSettings();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Check for engine updates" }),
+    );
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Update engine" }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Update and restart" }));
+    expect(await screen.findByText(message)).toBeTruthy();
+    if (error === "updateRecovery")
+      expect(screen.getByRole("button", { name: "Start Ollama" })).toBeTruthy();
+    else expect(screen.getByText("Ollama 0.40.25")).toBeTruthy();
+  });
+
+  it.each([
+    [
+      "runtimeNetwork",
+      "Unable to check for updates. Check your connection and retry.",
+    ],
+    [
+      "updateRateLimit",
+      "GitHub’s update check limit was reached. Try again later.",
+    ],
+    [
+      "updateIncompatible",
+      "This release is outside the supported stable engine series.",
+    ],
+  ])(
+    "reports %s during automatic checks and never auto-installs",
+    async (error, message) => {
+      localStorage.setItem("lokvyn.engineChecks", "true");
+      vi.mocked(invoke).mockImplementation(async (command) => {
+        if (command === "ollama_connection")
+          return { source: "managed", owner: 8, version: "0.40.25" };
+        if (command === "runtime_check") throw error;
+        return [];
+      });
+      render(<App />);
+      await screen.findByText("Connected");
+      openSettings();
+      await screen.findByText(message);
+      expect(
+        vi.mocked(invoke).mock.calls.filter(([cmd]) => cmd === "runtime_check"),
+      ).toHaveLength(1);
+      expect(
+        vi.mocked(invoke).mock.calls.some(([cmd]) => cmd === "runtime_upgrade"),
+      ).toBe(false);
+    },
+  );
   it("tracks external stops and restarts in Settings without starting Ollama or reloading unchanged inventories", async () => {
     vi.useFakeTimers();
     let version: string | null = "0.1.0";
