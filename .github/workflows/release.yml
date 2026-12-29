@@ -52,6 +52,9 @@ jobs:
     needs: prepare
     runs-on: macos-15
     timeout-minutes: 60
+    env:
+      LOKVYN_UPDATER_PUBLIC_KEY: ${{ needs.prepare.outputs.mode == 'stable' && vars.LOKVYN_UPDATER_PUBLIC_KEY || '' }}
+      LOKVYN_UPDATE_DIR: ${{ github.workspace }}/src-tauri/target/release/bundle/dmg
     outputs:
       signing: ${{ steps.bundle.outputs.signing }}
     steps:
@@ -82,12 +85,34 @@ jobs:
         env:
           SIGNING: ${{ github.event_name == 'workflow_dispatch' && 'preview' || steps.bundle.outputs.signing }}
         run: bash scripts/verify-macos.sh "$SIGNING"
+      - name: Sign the stable updater archive
+        if: github.event_name == 'push' && needs.prepare.outputs.mode == 'stable'
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: bash scripts/sign-update.sh
+      - name: Verify the updater with the key embedded in the application
+        if: github.event_name == 'push' && needs.prepare.outputs.mode == 'stable'
+        env:
+          NOTES: ${{ needs.prepare.outputs.notes }}
+        shell: bash
+        run: |
+          node scripts/update-manifest.mjs
+          test_name=app_update::tests::signed_release_artifacts
+          cargo test --locked --manifest-path src-tauri/Cargo.toml -- --ignored --exact "$test_name" | tee "$RUNNER_TEMP/signature-check.log"
+          grep -F "test $test_name ... ok" "$RUNNER_TEMP/signature-check.log"
+          cd "$LOKVYN_UPDATE_DIR"
+          shasum -a 256 Lokvyn.app.tar.gz Lokvyn.app.tar.gz.sig latest.json > updater.sha256
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: Lokvyn-macOS-arm64
           path: |
             src-tauri/target/release/bundle/dmg/*.dmg
             src-tauri/target/release/bundle/dmg/*.dmg.sha256
+            src-tauri/target/release/bundle/dmg/Lokvyn.app.tar.gz
+            src-tauri/target/release/bundle/dmg/Lokvyn.app.tar.gz.sig
+            src-tauri/target/release/bundle/dmg/latest.json
+            src-tauri/target/release/bundle/dmg/updater.sha256
           if-no-files-found: error
           retention-days: 7
 
@@ -122,7 +147,10 @@ jobs:
           esac
           case "$MODE" in
             prerelease) flags+=(--prerelease --latest=false) ;;
-            stable) ;;
+            stable)
+              sha256sum -c updater.sha256
+              flags+=(--draft)
+              ;;
             *) exit 1 ;;
           esac
           if [[ "$NOTES" == generated ]]; then
@@ -142,3 +170,23 @@ jobs:
           test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_REF" --jq .sha)" = "$GITHUB_SHA"
           gh release create "$tag" "$dmg" "$dmg.sha256" --repo "$GITHUB_REPOSITORY" \
             --verify-tag --title "Lokvyn $tag" "${flags[@]}"
+          if [[ "$MODE" == stable ]]; then
+            # Include GitHub-generated notes when the tag has no checked-in notes.
+            if [[ "$NOTES" == generated ]]; then
+              gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json body --jq .body > generated.md
+              jq -c --rawfile notes generated.md '.notes = $notes' latest.json > generated.json
+              test "$(wc -c < generated.json)" -le 1048576
+              mv generated.json latest.json
+            fi
+            gh release upload "$tag" Lokvyn.app.tar.gz Lokvyn.app.tar.gz.sig latest.json --repo "$GITHUB_REPOSITORY"
+            id=$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json databaseId --jq .databaseId)
+            gh api "repos/$GITHUB_REPOSITORY/releases/$id" > draft.json
+            for asset in "$dmg" "$dmg.sha256" Lokvyn.app.tar.gz Lokvyn.app.tar.gz.sig latest.json; do
+              digest="sha256:$(sha256sum "$asset" | cut -d' ' -f1)"
+              jq -e --arg name "$asset" --arg digest "$digest" '
+                .draft and any(.assets[]; .name == $name and .state == "uploaded" and .digest == $digest)
+              ' draft.json
+            done
+            test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_REF" --jq .sha)" = "$GITHUB_SHA"
+            gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --verify-tag --draft=false
+          fi

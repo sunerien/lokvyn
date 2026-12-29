@@ -43,6 +43,14 @@ Lokvyn reuses a local service or installed Ollama. If neither is available, it d
 
 You can cancel and retry from **Settings → Start Ollama**. With automatic startup disabled, setup requires a manual start. Subsequent launches reuse the verified runtime offline. If port 11434 is occupied, check the service using it before retrying.
 
+### Update Lokvyn
+
+If you use v0.1.0, install the first updater-enabled stable DMG (planned for v0.2.0) once using the steps above. After that, open **Settings → Software Update** to check for stable releases. Ollama can be offline. Optional startup checks are off by default and only show a reminder.
+
+Review the version, size and notes, then choose **Update now** or **Remind me later**. You can cancel until installation begins. Lokvyn verifies the signed archive, waits for active chats, API requests and downloads, then replaces the app and restarts. Your settings, conversations, models and Ollama installation stay in place.
+
+If an update fails, retry from Settings. Run Lokvyn from a writable Applications folder with at least 512 MiB free. If the app fails to reopen, launch it manually or [reinstall the verified DMG](#installation). See [recovery instructions](docs/releases.md#restore-an-installation) for the previous app backup. Preview builds without an updater key require manual installation.
+
 ## First chat
 
 1. Open **Settings → Test connection**. A successful check shows the local Ollama version.
