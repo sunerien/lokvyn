@@ -1,6 +1,51 @@
 export type Locale = "en" | "zh-CN";
 
 const chinese: Record<string, string> = {
+  "Software Update": "软件更新",
+  "App update cancelled.": "已取消软件更新。",
+  "Check for app updates": "检查软件更新",
+  "Check for app updates at startup": "启动时检查软件更新",
+  "Lokvyn is up to date.": "Lokvyn 已是最新版本。",
+  "Lokvyn update available": "发现 Lokvyn 新版本",
+  "Review app update": "查看软件更新",
+  "Remind me later": "稍后提醒",
+  "Update now": "立即更新",
+  "Download DMG": "下载 DMG 安装包",
+  "Visit github.com/sunerien/lokvyn/releases/latest to download the DMG.":
+    "请前往 github.com/sunerien/lokvyn/releases/latest 下载安装包。",
+  "Lokvyn will restart after active requests and downloads finish.":
+    "当前请求和下载完成后，Lokvyn 将自动重启。",
+  "Waiting for active requests and downloads to finish…":
+    "正在等待当前请求和下载完成…",
+  "Verifying app update…": "正在验证软件更新…",
+  "Installing and restarting Lokvyn…": "正在安装并重启 Lokvyn…",
+  "Downloading app update…": "正在下载软件更新…",
+  "App update progress": "软件更新进度",
+  "Cancel app update": "取消软件更新",
+  "Could not reach the update service. Check your connection and try again.":
+    "无法连接更新服务，请检查网络后重试。",
+  "The download was interrupted. Check for updates to retry.":
+    "下载中断，请重新检查软件更新。",
+  "The update information is invalid or incompatible with this Mac.":
+    "更新信息无效或与此 Mac 不兼容。",
+  "The update signature could not be verified. Installation stopped.":
+    "更新包签名验证失败，已停止安装。",
+  "The available version changed. Check again before updating.":
+    "可用版本已更改，请重新检查软件更新。",
+  "Free at least 512 MiB of disk space and retry.":
+    "请确保磁盘至少有 512 MiB 可用空间后重试。",
+  "Move Lokvyn to a writable Applications folder and reopen it.":
+    "请将 Lokvyn 移到可写的“应用程序”文件夹后重新打开。",
+  "Installation failed. Retry or reinstall Lokvyn from the DMG.":
+    "安装失败，请重试或通过 DMG 重新安装 Lokvyn。",
+  "The update was installed. Reopen Lokvyn manually or reinstall from the DMG.":
+    "更新已安装，请手动重新打开 Lokvyn，或使用 DMG 重新安装。",
+  "An app update is already in progress.": "软件正在更新。",
+  "App updates require an Apple Silicon Mac.":
+    "软件更新需要使用 Apple 芯片的 Mac。",
+  "This build does not have an update signing key.":
+    "此构建未配置软件更新签名公钥。",
+  "App update failed. Please try again.": "软件更新失败，请重试。",
   MODELS: "模型",
   WORKSPACE: "工作区",
   APPLICATION: "应用",

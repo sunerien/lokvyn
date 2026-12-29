@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import {
   Box,
   RefreshCw,
@@ -30,6 +30,7 @@ type Props = {
   preferences: Preferences;
   update: (changes: Partial<Preferences>) => void;
   unsaved: boolean;
+  softwareUpdate: ReactNode;
   connection: Connection;
   control: (restart: boolean) => void;
   controlling: boolean;
@@ -37,13 +38,13 @@ type Props = {
   updated: boolean;
   serviceError?: string;
   connect: (allowStart: boolean) => void;
-  appVersion: string;
 };
 
 export default function SettingsView({
   preferences,
   update,
   unsaved,
+  softwareUpdate,
   connection,
   connect,
   control,
@@ -51,7 +52,6 @@ export default function SettingsView({
   upgrade,
   updated,
   serviceError,
-  appVersion,
 }: Props) {
   const { locale, density, autoStart, runtimeRefresh, startPage } = preferences;
   const t = (key: string) => translate(locale, key);
@@ -177,6 +177,7 @@ export default function SettingsView({
           />
         </div>
       </div>
+      {softwareUpdate}
       <div className="settings-section">
         <div className="settings-heading">
           <h2>
@@ -308,10 +309,6 @@ export default function SettingsView({
             <Box size={16} />
             {t("Application")}
           </h2>
-        </div>
-        <div className="preference-row">
-          <span>{t("Application version")}</span>
-          <div>{appVersion || t("Version unavailable")}</div>
         </div>
         <div className="preference-row">
           <span>{t("Storage")}</span>

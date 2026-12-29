@@ -1965,8 +1965,13 @@ h1 {
 .settings-view {
   gap: 16px;
 }
-.settings-view {
+.workspace-content > .settings-view {
+  min-height: auto;
+  flex: none;
   container-type: inline-size;
+}
+.software-update {
+  font-size: 13px;
 }
 .settings-section {
   min-width: 0;
@@ -2545,4 +2550,16 @@ h1 {
   width: 140px;
   max-width: 100%;
   accent-color: var(--brand);
+}
+
+.update-offer {
+  border-top: 1px solid var(--line);
+  padding-block: 10px;
+}
+.update-notes {
+  max-height: 12rem;
+  overflow: auto;
+  line-height: 1.6;
+  margin-top: 6px;
+  white-space: pre-wrap;
 }

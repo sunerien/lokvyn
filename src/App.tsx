@@ -46,6 +46,8 @@ import {
   type InstalledModel,
 } from "./installedInventory";
 import { TextInput } from "./FormControls";
+import SoftwareUpdate from "./SoftwareUpdate";
+import { useSoftwareUpdate } from "./useSoftwareUpdate";
 import SettingsView from "./SettingsView";
 import RuntimeSetup from "./RuntimeSetup";
 import {
@@ -184,6 +186,7 @@ function hasModelConfiguration(details: ModelDetails) {
 export default function App() {
   const { preferences, update, unsaved } = usePreferences();
   const { locale, density, runtimeRefresh, autoStart } = preferences;
+  const updater = useSoftwareUpdate(preferences.appChecks);
   const [appVersion, setAppVersion] = useState("");
   const t = (source: string) => translate(locale, source);
   const [view, setCurrentView] = useState<View>(preferences.startPage);
@@ -1077,6 +1080,17 @@ export default function App() {
         : undefined,
     Downloads: activeDownloads || undefined,
   };
+  const softwareUpdate = (
+    <SoftwareUpdate
+      updater={updater}
+      version={appVersion}
+      locale={locale}
+      inSettings={view === "Settings"}
+      automatic={preferences.appChecks}
+      setAutomatic={(appChecks) => update({ appChecks })}
+      review={() => setView("Settings")}
+    />
+  );
   const navGroups = [
     {
       label: "MODELS",
@@ -1191,7 +1205,7 @@ export default function App() {
             )}
             {view === "Settings" ? (
               <SettingsView
-                appVersion={appVersion}
+                softwareUpdate={softwareUpdate}
                 preferences={preferences}
                 update={update}
                 unsaved={unsaved}
@@ -1205,6 +1219,7 @@ export default function App() {
               />
             ) : (
               <>
+                {softwareUpdate}
                 <div
                   className="connection connection-banner"
                   role="status"
