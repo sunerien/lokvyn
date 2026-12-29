@@ -67,7 +67,9 @@ cargo clippy --manifest-path src-tauri/Cargo.toml --locked -- -D warnings
 npm run tauri build
 ```
 
-CI runs on pull requests and pushes to `main`. Each new PR update cancels the previous run for that PR. Frontend checks run on Ubuntu in parallel with Rust checks and the Tauri build on macOS. The macOS job caches Cargo dependencies and their compiled artifacts for `src-tauri`.
+CI runs on pull requests and pushes to `main`. Each new PR update cancels the previous run for that PR. Ubuntu checks the workflows with actionlint, checks shell syntax, runs the frontend and release tests, and builds the frontend.
+
+PRs limited to documentation and the [listed CI and release scripts](scripts/ci-scope.sh) skip macOS. Changes to the app, icons, dependencies or any unlisted path run the Rust checks and Tauri build on macOS, even in mixed PRs. Every push to `main` runs the full suite. The macOS job caches Cargo dependencies and their compiled artifacts for `src-tauri`.
 
 The desktop job builds and verifies the app bundle. See [macOS packaging and releases](docs/releases.md) for DMG builds, preview artifacts, signing and tag-based releases.
 
