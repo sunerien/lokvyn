@@ -6,17 +6,17 @@ mod chat;
 mod hardware;
 mod management;
 mod runtime;
+mod service;
 
 use scraper::{Html, Selector};
 use std::{
     collections::{BTreeMap, HashMap},
     ffi::OsString,
-    process::{Command, Stdio},
     sync::{
         atomic::{AtomicBool, Ordering},
         Arc, LazyLock, Mutex,
     },
-    time::{Duration, Instant},
+    time::Duration,
 };
 use tauri::{AppHandle, Emitter};
 
@@ -737,60 +737,6 @@ fn ollama_executables() -> Vec<OsString> {
     paths
 }
 
-async fn ensure_ollama(
-    url: &str,
-    executables: &[OsString],
-    timeout: Duration,
-) -> Result<String, &'static str> {
-    if let Ok(version) = check_version(url, Duration::from_millis(500)).await {
-        return Ok(version);
-    }
-
-    let mut child = executables
-        .iter()
-        .find_map(|path| {
-            let mut command = Command::new(path);
-            command
-                .arg("serve")
-                .env("OLLAMA_HOST", "127.0.0.1:11434")
-                .stdin(Stdio::null())
-                .stdout(Stdio::null())
-                .stderr(Stdio::null());
-            #[cfg(target_os = "windows")]
-            {
-                use std::os::windows::process::CommandExt;
-                command.creation_flags(0x08000000);
-            }
-            command.spawn().ok()
-        })
-        .ok_or("unavailable")?;
-
-    let deadline = Instant::now() + timeout;
-    loop {
-        if let Ok(version) = check_version(url, Duration::from_millis(500)).await {
-            std::thread::spawn(move || {
-                let _ = child.wait();
-            });
-            return Ok(version);
-        }
-        match child.try_wait() {
-            Ok(Some(_)) => return Err("unavailable"),
-            Ok(None) => {}
-            Err(_) => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return Err("unavailable");
-            }
-        }
-        if Instant::now() >= deadline {
-            let _ = child.kill();
-            let _ = child.wait();
-            return Err("unavailable");
-        }
-        tokio::time::sleep(Duration::from_millis(200)).await;
-    }
-}
-
 async fn fetch_models(url: &str, timeout: Duration) -> Result<Vec<OllamaModel>, &'static str> {
     let value = get_json(url, timeout, 4 * 1024 * 1024).await?;
     value
@@ -1042,6 +988,7 @@ fn emit_pull_event(app: &AppHandle, model_name: &str, line: &[u8]) -> Result<boo
 
 #[tauri::command]
 async fn ollama_pull_model(app: AppHandle, model_name: String) -> Result<(), String> {
+    let _activity = service::activity().map_err(str::to_owned)?;
     if !valid_model_name(&model_name) {
         return Err("Invalid Ollama model name".into());
     }
@@ -1213,6 +1160,7 @@ async fn ollama_running_models() -> Result<Vec<serde_json::Value>, String> {
 }
 
 async fn change_model_state(model_name: String, loaded: bool) -> Result<(), String> {
+    let _activity = service::activity().map_err(str::to_owned)?;
     if model_name.trim().is_empty() || model_name.len() > 512 {
         return Err("unavailable".to_owned());
     }
@@ -1239,34 +1187,6 @@ async fn ollama_unload_model(model_name: String) -> Result<(), String> {
 
 const OLLAMA_VERSION_URL: &str = "http://127.0.0.1:11434/api/version";
 
-// Explicit connection tests and manual startup mode must never spawn Ollama.
-#[tauri::command]
-async fn ollama_probe() -> Result<String, &'static str> {
-    check_version(OLLAMA_VERSION_URL, Duration::from_secs(3)).await
-}
-
-#[tauri::command]
-async fn ollama_connection(app: AppHandle) -> Result<String, &'static str> {
-    let _guard = OLLAMA_START_LOCK.lock().await;
-    if let Ok(v) = check_version(OLLAMA_VERSION_URL, Duration::from_secs(2)).await {
-        return Ok(v);
-    }
-    let mut paths = ollama_executables();
-    paths.retain(|p| std::path::Path::new(p).is_file());
-    runtime::check_port()?;
-    if paths.is_empty() {
-        let root = runtime::root(&app)?;
-        let path = tauri::async_runtime::spawn_blocking(move || runtime::current(&root))
-            .await
-            .map_err(|_| "runtimeStorage")??
-            .ok_or("runtimeMissing")?;
-        paths.push(path.into_os_string());
-    }
-    ensure_ollama(OLLAMA_VERSION_URL, &paths, Duration::from_secs(15))
-        .await
-        .map_err(|_| "runtimeLaunch")
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1275,7 +1195,7 @@ mod tests {
         io::{BufRead, BufReader, Read, Write},
         net::TcpListener,
         thread,
-        time::Duration,
+        time::{Duration, Instant},
     };
 
     #[test]
@@ -1284,12 +1204,13 @@ mod tests {
             "HTTP/1.1 200 OK\r\nContent-Length: 19\r\n\r\n{\"version\":\"0.1.0\"}",
             Duration::ZERO,
         );
-        let result = tauri::async_runtime::block_on(ensure_ollama(
+        let result = tauri::async_runtime::block_on(service::start(
             &url,
             &["/nonexistent/lokvyn-ollama".into()],
             Duration::from_millis(300),
+            "system",
         ));
-        assert_eq!(result.unwrap(), "0.1.0");
+        assert_eq!(result.unwrap()["version"], "0.1.0");
     }
 
     #[test]
@@ -1671,10 +1592,11 @@ mod tests {
         let url = format!("http://{}/api/version", listener.local_addr().unwrap());
         drop(listener);
         for _ in 0..2 {
-            assert!(tauri::async_runtime::block_on(ensure_ollama(
+            assert!(tauri::async_runtime::block_on(service::start(
                 &url,
                 &["/nonexistent/lokvyn-ollama".into()],
                 Duration::from_millis(100),
+                "system",
             ))
             .is_err());
         }
@@ -1688,10 +1610,11 @@ mod tests {
         drop(listener);
         for executable in ["/usr/bin/false", "/usr/bin/yes"] {
             let start = Instant::now();
-            assert!(tauri::async_runtime::block_on(ensure_ollama(
+            assert!(tauri::async_runtime::block_on(service::start(
                 &url,
                 &[executable.into()],
                 Duration::from_millis(300),
+                "system",
             ))
             .is_err());
             assert!(start.elapsed() < Duration::from_secs(3));
@@ -2080,7 +2003,7 @@ mod tests {
     #[test]
     #[ignore = "requires a running local Ollama server"]
     fn connects_to_local_ollama() {
-        let result = tauri::async_runtime::block_on(ollama_probe());
+        let result = tauri::async_runtime::block_on(service::ollama_probe());
         assert!(result.is_ok(), "local Ollama connection failed: {result:?}");
     }
 
@@ -2157,8 +2080,9 @@ fn main() {
             chat::ollama_chat_check,
             chat::ollama_chat,
             chat::ollama_cancel_chat,
-            ollama_probe,
-            ollama_connection,
+            service::ollama_probe,
+            service::ollama_connection,
+            service::runtime_control,
             runtime::runtime_install,
             runtime::runtime_cancel,
             ollama_models,
@@ -2174,6 +2098,11 @@ fn main() {
             ollama_load_model,
             ollama_unload_model
         ])
-        .run(tauri::generate_context!())
-        .expect("failed to run Lokvyn");
+        .build(tauri::generate_context!())
+        .expect("failed to build Lokvyn")
+        .run(|_, event| {
+            if matches!(event, tauri::RunEvent::Exit) {
+                service::shutdown();
+            }
+        });
 }

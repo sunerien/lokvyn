@@ -30,6 +30,9 @@ type Props = {
   update: (changes: Partial<Preferences>) => void;
   unsaved: boolean;
   connection: Connection;
+  control: (restart: boolean) => void;
+  controlling: boolean;
+  serviceError?: string;
   connect: (allowStart: boolean) => void;
   appVersion: string;
 };
@@ -40,6 +43,9 @@ export default function SettingsView({
   unsaved,
   connection,
   connect,
+  control,
+  controlling,
+  serviceError,
   appVersion,
 }: Props) {
   const { locale, density, autoStart, runtimeRefresh, startPage } = preferences;
@@ -184,7 +190,7 @@ export default function SettingsView({
             )}
             <button
               className="text-button"
-              disabled={checking}
+              disabled={checking || controlling}
               onClick={() => connect(false)}
             >
               <RefreshCw size={14} />
@@ -208,6 +214,44 @@ export default function SettingsView({
             )}
           </div>
         </div>
+        {available && (
+          <div className="preference-row">
+            <span>{t("Runtime source")}</span>
+            <div className="setting-value">
+              {t(
+                connection.source === "external"
+                  ? "External service"
+                  : connection.source === "managed"
+                    ? "Managed by Lokvyn"
+                    : "System installation started by Lokvyn",
+              )}
+            </div>
+          </div>
+        )}
+        {available && connection.owner && (
+          <div className="settings-actions">
+            <button
+              className="text-button"
+              disabled={controlling}
+              onClick={() => control(true)}
+            >
+              {t("Restart Ollama")}
+            </button>
+            <button
+              className="text-button"
+              disabled={controlling}
+              onClick={() => control(false)}
+            >
+              {t("Stop Ollama")}
+            </button>
+            {controlling && <span role="status">{t("Updating service…")}</span>}
+            {serviceError && (
+              <span className="settings-warning" role="alert">
+                {t(serviceError)}
+              </span>
+            )}
+          </div>
+        )}
         {connection.state === "unavailable" && (
           <p className="settings-warning">
             {t(

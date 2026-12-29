@@ -407,6 +407,24 @@ const chinese: Record<string, string> = {
   "{seconds} seconds": "{seconds} 秒",
   Manual: "手动",
   "Service status": "服务状态",
+  "Runtime source": "引擎来源",
+  "External service": "外部服务",
+  "System installation started by Lokvyn": "系统已安装，由 Lokvyn 启动",
+  "Managed by Lokvyn": "Lokvyn 托管",
+  "Restart Ollama": "重启 Ollama",
+  "Stop Ollama": "停止 Ollama",
+  "Updating service…": "正在切换服务状态…",
+  "Ollama was stopped.": "已停止 Ollama。",
+  "Wait for active requests and downloads to finish before restarting or stopping Ollama.":
+    "请等待当前请求和下载完成，再重启或停止 Ollama。",
+  "Could not stop Ollama. Check the service and retry.":
+    "无法停止 Ollama，请检查服务后重试。",
+  "The service changed. Test the connection before retrying.":
+    "服务已变化，请先检测连接，再重试。",
+  "Ollama took too long to start. Check available memory and retry.":
+    "启动 Ollama 超时，请检查可用内存后重试。",
+  "Ollama is already starting. Check the connection again shortly.":
+    "Ollama 正在启动，请稍后重新检测连接。",
   "Start Ollama": "启动 Ollama",
   "Preparing local Ollama…": "正在准备本地 Ollama…",
   "Verifying Ollama…": "正在校验 Ollama…",

@@ -32,6 +32,7 @@ pub(super) async fn ollama_api_test(
     digest: Option<String>,
     input: Option<String>,
 ) -> ApiResult<Value> {
+    let _activity = super::service::activity()?;
     test_request(
         BASE,
         &path,
