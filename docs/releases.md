@@ -1,6 +1,6 @@
 # macOS packaging and releases
 
-Lokvyn targets Apple Silicon Macs. The app uses a separately installed Ollama service. The DMG contains Lokvyn and does not include Ollama or model files.
+Lokvyn targets Apple Silicon Macs. The app can reuse an installed Ollama service or download a verified runtime into per-user storage on first use. The DMG contains Lokvyn and does not include Ollama or model files.
 
 ## Test a build without publishing
 

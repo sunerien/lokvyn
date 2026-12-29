@@ -47,15 +47,17 @@ import {
 } from "./installedInventory";
 import { TextInput } from "./FormControls";
 import SettingsView from "./SettingsView";
+import RuntimeSetup from "./RuntimeSetup";
+import { installRuntime, setupError, type Setup } from "./runtime";
 import { usePreferences } from "./preferences";
 import { translate, type Locale } from "./i18n";
 
 const ChatView = lazy(() => import("./ChatView"));
 
 export type Connection =
-  | { state: "connecting" }
+  | { state: "connecting"; setup?: Setup }
   | { state: "connected"; version: string; probeMs?: number }
-  | { state: "unavailable" };
+  | { state: "unavailable"; reason?: string };
 export type Models =
   | { state: "loading" }
   | { state: "loaded"; models: InstalledModel[]; stale?: boolean }
@@ -246,9 +248,19 @@ export default function App() {
   useEffect(() => {
     let active = true;
     const started = performance.now();
-    invoke<string>(
-      attempt.allowStart ? "ollama_connection" : "ollama_probe",
-    ).then(
+    async function run() {
+      if (!attempt.allowStart) return invoke<string>("ollama_probe");
+      try {
+        return await invoke<string>("ollama_connection");
+      } catch (error) {
+        if (!active || error !== "runtimeMissing") throw error;
+        await installRuntime((setup) => {
+          if (active) setConnection({ state: "connecting", setup });
+        });
+        return invoke<string>("ollama_connection");
+      }
+    }
+    run().then(
       (version) => {
         if (active)
           setConnection({
@@ -259,8 +271,9 @@ export default function App() {
               : Math.round(performance.now() - started),
           });
       },
-      () => {
-        if (active) setConnection({ state: "unavailable" });
+      (error: unknown) => {
+        if (active)
+          setConnection({ state: "unavailable", reason: setupError(error) });
       },
     );
     return () => {
@@ -1045,6 +1058,9 @@ export default function App() {
         </div>
         <div className={`workspace-body ${inspected ? "with-inspector" : ""}`}>
           <section className="workspace-content" aria-labelledby="title">
+            {connection.state === "connecting" && connection.setup && (
+              <RuntimeSetup step={connection.setup} locale={locale} />
+            )}
             {view === "Settings" ? (
               <SettingsView
                 appVersion={appVersion}
@@ -1061,7 +1077,7 @@ export default function App() {
                   role="status"
                   aria-live="polite"
                 >
-                  {connection.state === "connecting" && (
+                  {connection.state === "connecting" && !connection.setup && (
                     <p>{t("Connecting to Ollama...")}</p>
                   )}
                   {connection.state === "unavailable" && (
@@ -1070,7 +1086,10 @@ export default function App() {
                         {t("Ollama is unavailable")}
                       </p>
                       <p>
-                        {t("Check that Ollama is running on this computer.")}
+                        {t(
+                          connection.reason ??
+                            "Check that Ollama is running on this computer.",
+                        )}
                       </p>
                     </>
                   )}

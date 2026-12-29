@@ -19,7 +19,7 @@
 
 ## Installation
 
-**Apple Silicon Macs only.** Install [Ollama for macOS](https://ollama.com/download/mac) separately. The disk image contains only Lokvyn.
+**Apple Silicon Macs only.** The disk image contains only Lokvyn. **v0.1.0** requires [Ollama for macOS](https://ollama.com/download/mac) separately. Builds from this branch can set it up automatically on macOS 14 or later.
 
 1. Open the [latest release](https://github.com/sunerien/lokvyn/releases/latest) and save both the `.dmg` and its matching `.dmg.sha256` file to **Downloads**. Keep the original filenames.
 2. In Terminal, verify the download. For a different release, replace `0.1.0` with its version.
@@ -36,6 +36,12 @@
 > **First launch on macOS.** The v0.1.0 build is ad hoc signed. It has no Apple Developer ID signature or Apple notarization. If macOS blocks the app, review [Apple’s guidance](https://support.apple.com/en-us/102445). If the only warning concerns an unverified app or developer and you trust the source and accept the risk, look for **Open Anyway** under **System Settings → Privacy & Security**.
 >
 > **Stop if macOS reports malware, damage or tampering.** Keep Gatekeeper enabled and leave quarantine attributes intact.
+
+### First launch from a current build
+
+Lokvyn reuses a local service or installed Ollama. If neither is available, it downloads the [official Ollama runtime](https://github.com/ollama/ollama/releases/tag/v0.40.26) from GitHub (about 190 MiB). Allow 1.3 GB of free space for setup. Lokvyn verifies the archive and Developer ID before activating it in your user account. It leaves system installations alone. Models download separately.
+
+You can cancel and retry from **Settings → Start Ollama**. With automatic startup disabled, setup requires a manual start. Subsequent launches reuse the verified runtime offline. If port 11434 is occupied, check the service using it before retrying.
 
 ## First chat
 
@@ -82,12 +88,12 @@ Select a compatible model to test text chat or embeddings. Copied cURL and Pytho
 
 ## Troubleshooting
 
-| Symptom                      | What to check                                                                                                                                |
-| ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| Ollama is offline            | Check that Ollama is installed. In **Settings**, choose **Start Ollama**, then **Test connection**. The test only reads the service version. |
-| A model is missing from Chat | Refresh **Installed models** and check that the model supports local text completion. An embedding-only model cannot answer a chat prompt.   |
-| A conversation is read-only  | Check the original model and its version. If you replaced the model, start a new chat with the installed version.                            |
-| History could not be saved   | Changes may last only for this session. Copy any replies you need before closing Lokvyn.                                                     |
+| Symptom                      | What to check                                                                                                                              |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| Ollama is offline            | In **Settings**, choose **Start Ollama**, then **Test connection**. The test only reads the service version.                               |
+| A model is missing from Chat | Refresh **Installed models** and check that the model supports local text completion. An embedding-only model cannot answer a chat prompt. |
+| A conversation is read-only  | Check the original model and its version. If you replaced the model, start a new chat with the installed version.                          |
+| History could not be saved   | Changes may last only for this session. Copy any replies you need before closing Lokvyn.                                                   |
 
 ## Development
 
