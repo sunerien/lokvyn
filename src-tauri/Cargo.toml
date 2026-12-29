@@ -12,3 +12,8 @@ scraper = "0.29"
 serde_json = "1.0.154"
 tauri = { version = "2", features = [] }
 tokio = { version = "1", features = ["macros", "rt", "sync", "time"] }
+flate2 = "1"
+fs2 = "0.4"
+sha2 = "0.10"
+tar = { version = "0.4.46", default-features = false }
+tempfile = "3"

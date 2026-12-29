@@ -5,6 +5,7 @@ mod chat;
 #[cfg(target_os = "macos")]
 mod hardware;
 mod management;
+mod runtime;
 
 use scraper::{Html, Selector};
 use std::{
@@ -701,13 +702,30 @@ async fn check_version(url: &str, timeout: Duration) -> Result<String, &'static 
 }
 
 fn ollama_executables() -> Vec<OsString> {
-    let mut paths = vec![OsString::from("ollama")];
+    let mut paths: Vec<_> = std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())
+        .filter(|dir| dir.is_absolute())
+        .map(|dir| {
+            dir.join(if cfg!(windows) {
+                "ollama.exe"
+            } else {
+                "ollama"
+            })
+            .into_os_string()
+        })
+        .collect();
     #[cfg(target_os = "macos")]
     paths.extend([
         OsString::from("/opt/homebrew/bin/ollama"),
         OsString::from("/usr/local/bin/ollama"),
         OsString::from("/Applications/Ollama.app/Contents/Resources/ollama"),
     ]);
+    #[cfg(target_os = "macos")]
+    if let Some(home) = std::env::home_dir() {
+        paths.push(
+            home.join("Applications/Ollama.app/Contents/Resources/ollama")
+                .into_os_string(),
+        );
+    }
     #[cfg(target_os = "windows")]
     if let Some(local_app_data) = std::env::var_os("LOCALAPPDATA") {
         paths.push(
@@ -724,7 +742,6 @@ async fn ensure_ollama(
     executables: &[OsString],
     timeout: Duration,
 ) -> Result<String, &'static str> {
-    let _guard = OLLAMA_START_LOCK.lock().await;
     if let Ok(version) = check_version(url, Duration::from_millis(500)).await {
         return Ok(version);
     }
@@ -1229,14 +1246,25 @@ async fn ollama_probe() -> Result<String, &'static str> {
 }
 
 #[tauri::command]
-async fn ollama_connection() -> Result<String, String> {
-    ensure_ollama(
-        OLLAMA_VERSION_URL,
-        &ollama_executables(),
-        Duration::from_secs(15),
-    )
-    .await
-    .map_err(str::to_owned)
+async fn ollama_connection(app: AppHandle) -> Result<String, &'static str> {
+    let _guard = OLLAMA_START_LOCK.lock().await;
+    if let Ok(v) = check_version(OLLAMA_VERSION_URL, Duration::from_secs(2)).await {
+        return Ok(v);
+    }
+    let mut paths = ollama_executables();
+    paths.retain(|p| std::path::Path::new(p).is_file());
+    runtime::check_port()?;
+    if paths.is_empty() {
+        let root = runtime::root(&app)?;
+        let path = tauri::async_runtime::spawn_blocking(move || runtime::current(&root))
+            .await
+            .map_err(|_| "runtimeStorage")??
+            .ok_or("runtimeMissing")?;
+        paths.push(path.into_os_string());
+    }
+    ensure_ollama(OLLAMA_VERSION_URL, &paths, Duration::from_secs(15))
+        .await
+        .map_err(|_| "runtimeLaunch")
 }
 
 #[cfg(test)]
@@ -2131,6 +2159,8 @@ fn main() {
             chat::ollama_cancel_chat,
             ollama_probe,
             ollama_connection,
+            runtime::runtime_install,
+            runtime::runtime_cancel,
             ollama_models,
             management::ollama_manage_model,
             ollama_catalog,

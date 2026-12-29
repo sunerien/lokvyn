@@ -210,7 +210,10 @@ export default function SettingsView({
         </div>
         {connection.state === "unavailable" && (
           <p className="settings-warning">
-            {t("Check that Ollama is installed and running, then test again.")}
+            {t(
+              connection.reason ??
+                "Check that Ollama is installed and running, then test again.",
+            )}
           </p>
         )}
         <div className="preference-row">

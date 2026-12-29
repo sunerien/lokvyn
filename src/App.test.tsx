@@ -14,7 +14,12 @@ import { listen } from "@tauri-apps/api/event";
 import { readCatalogPages, readModelDetails } from "./catalogCache";
 import App from "./App";
 
-vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
+vi.mock("@tauri-apps/api/core", () => ({
+  invoke: vi.fn(),
+  Channel: class {
+    onmessage = () => {};
+  },
+}));
 vi.mock("@tauri-apps/api/app", () => ({ getVersion: vi.fn() }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn() }));
 vi.mock("./catalogCache", () => ({
@@ -112,6 +117,74 @@ afterEach(() => {
 });
 
 describe("Ollama connection", () => {
+  it("prepares only a missing runtime, reports progress and connects after setup", async () => {
+    let finish!: () => void;
+    let installed = false;
+    vi.mocked(invoke).mockImplementation(async (command, args) => {
+      if (command === "ollama_connection") {
+        if (!installed) throw "runtimeMissing";
+        return "0.40.26";
+      }
+      if (command === "runtime_install") {
+        const { progress } = args as {
+          progress: { onmessage: (v: unknown) => void };
+        };
+        progress.onmessage({
+          phase: "download",
+          received: 1048576,
+          total: 2097152,
+        });
+        await new Promise<void>((resolve) => {
+          finish = resolve;
+        });
+        installed = true;
+      }
+      return [];
+    });
+    render(<App />);
+    expect(await screen.findByText(/1.0 MiB.*2.0 MiB/)).toBeTruthy();
+    expect(screen.getByRole("progressbar")).toBeTruthy();
+    finish();
+    expect(await screen.findByText("Version 0.40.26")).toBeTruthy();
+    expect(screen.queryByRole("progressbar")).toBeNull();
+  });
+  it("allows deferring setup and retrying in Settings without installing on a probe", async () => {
+    vi.mocked(invoke).mockImplementation(async (command) => {
+      if (command === "ollama_connection") throw "runtimeMissing";
+      if (command === "runtime_install")
+        return new Promise((_, reject) => {
+          cancel = () => reject("runtimeCancelled");
+        });
+      if (command === "runtime_cancel") cancel();
+      throw "unavailable";
+    });
+    let cancel: () => void;
+    render(<App />);
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Cancel setup" }),
+    );
+    await screen.findByText(/Setup cancelled/);
+    fireEvent.click(screen.getByRole("button", { name: "Open settings" }));
+    fireEvent.click(screen.getByRole("button", { name: "Test connection" }));
+    await screen.findByRole("button", { name: "Start Ollama" });
+    expect(
+      vi.mocked(invoke).mock.calls.filter(([cmd]) => cmd === "runtime_install"),
+    ).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: "Start Ollama" }));
+    await screen.findByRole("button", { name: "Cancel setup" });
+    expect(
+      vi.mocked(invoke).mock.calls.filter(([cmd]) => cmd === "runtime_install"),
+    ).toHaveLength(2);
+  });
+  it("does not download when another service occupies the port", async () => {
+    vi.mocked(invoke).mockRejectedValueOnce("runtimePort");
+    render(<App />);
+    expect(await screen.findByText(/11434 is in use/)).toBeTruthy();
+    expect(invoke).not.toHaveBeenCalledWith(
+      "runtime_install",
+      expect.anything(),
+    );
+  });
   it("shows the connection state and success", async () => {
     vi.mocked(invoke).mockResolvedValueOnce("0.1.0");
     render(<App />);

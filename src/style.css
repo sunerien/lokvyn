@@ -2519,3 +2519,30 @@ h1 {
     transition: none !important;
   }
 }
+
+.runtime-setup {
+  display: flex;
+  align-items: center;
+  gap: 8px 16px;
+  flex-wrap: wrap;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 14px;
+  margin-bottom: 12px;
+}
+.runtime-setup > div {
+  flex: 1 1 300px;
+}
+.runtime-setup p,
+.runtime-setup span {
+  font-size: 12px;
+  color: var(--muted);
+}
+.runtime-setup p {
+  margin: 4px 0 0;
+}
+.runtime-setup progress {
+  width: 140px;
+  max-width: 100%;
+  accent-color: var(--brand);
+}

@@ -408,6 +408,31 @@ const chinese: Record<string, string> = {
   Manual: "手动",
   "Service status": "服务状态",
   "Start Ollama": "启动 Ollama",
+  "Preparing local Ollama…": "正在准备本地 Ollama…",
+  "Verifying Ollama…": "正在校验 Ollama…",
+  "Setup complete. Starting Ollama…": "安装完成，正在启动 Ollama…",
+  "Lokvyn downloads the runtime for you. Choose models separately.":
+    "Lokvyn 会自动下载运行引擎，模型可按需选择下载。",
+  "Runtime download": "引擎下载进度",
+  "Cancelling…": "正在取消…",
+  "Cancel setup": "取消安装",
+  "Setup cancelled. Retry when you’re ready.": "已取消安装，稍后可以重试。",
+  "Port 11434 is in use. Check the local service before retrying.":
+    "端口 11434 已被占用，请检查本地服务后重试。",
+  "Automatic setup requires an Apple Silicon Mac with macOS 14 or later.":
+    "自动安装需要配备 Apple 芯片并运行 macOS 14 或更高版本的 Mac。",
+  "Ollama verification failed. Check the download or reinstall the runtime.":
+    "Ollama 校验失败，请检查下载或重新安装引擎。",
+  "Ollama could not start. Check macOS Privacy & Security and retry.":
+    "无法启动 Ollama，请检查 macOS 隐私与安全性设置后重试。",
+  "Setup is already in progress. Try again when it finishes.":
+    "正在安装，请在完成后重试。",
+  "Download interrupted. Check your network and retry.":
+    "下载中断，请检查网络后重试。",
+  "Not enough space. Free at least 1.3 GB and retry.":
+    "磁盘空间不足，请确保至少有 1.3 GB 可用空间后重试。",
+  "Cannot write the runtime. Check available space and folder permissions.":
+    "无法写入引擎，请检查可用空间和目录权限。",
   "Test connection": "检测连接",
   "Last check": "上次检测耗时",
   "Check that Ollama is installed and running, then test again.":

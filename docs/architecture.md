@@ -6,6 +6,8 @@
 
 The current application can detect a local Ollama service, list installed models, refresh the list, display selected model metadata and read-only configuration, and load or unload installed models in memory. Loaded state comes from Ollama's running-model list and can change outside the app or after Ollama's keep-alive timeout.
 
+On Apple Silicon, a missing local installation can trigger a managed runtime download. Rust pins the official Darwin archive and digest, restricts extraction to a temporary directory inside application data, checks Developer ID signatures and activates the verified directory by rename. A failed probe alone cannot authorize a download. Manual connection tests never start a process or request setup.
+
 The application connects to Ollama at `127.0.0.1:11434`. Chat uses installed local models with text completion support. Conversations are scoped to a model name and digest. If the original model is unavailable, saved messages remain readable offline. Drafts live in memory until exit. Other model services and configurable service addresses remain outside this implementation.
 
 The MVP target is macOS. The [release workflow](releases.md) packages an Apple Silicon DMG and checks the app inside it. Windows and Linux are not MVP targets.
