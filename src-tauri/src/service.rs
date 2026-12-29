@@ -63,6 +63,10 @@ fn stop(slot: &mut Option<Owned>, id: u32) -> Result<()> {
     Ok(())
 }
 
+pub(super) fn stop_owned(id: u32) -> Result<()> {
+    stop(&mut PROCESS.lock().unwrap(), id)
+}
+
 pub(super) fn shutdown() {
     let mut slot = PROCESS.lock().unwrap();
     if let Some(id) = live(&mut slot).map(|p| p.id) {
@@ -184,7 +188,7 @@ pub async fn ollama_connection(app: AppHandle) -> std::result::Result<Value, Val
 pub async fn runtime_control(app: AppHandle, owner: u32, restart: bool) -> Result<Option<Value>> {
     let _guard = OLLAMA_START_LOCK.try_lock().map_err(|_| "runtimeBusy")?;
     let _idle = exclusive()?;
-    stop(&mut PROCESS.lock().unwrap(), owner)?;
+    stop_owned(owner)?;
     if restart {
         connect(&app).await.map(Some)
     } else {

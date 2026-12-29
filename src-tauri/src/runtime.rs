@@ -1,4 +1,5 @@
 //! A private, versioned Ollama installation. No paths or URLs come from the webview.
+pub(super) mod updates;
 use flate2::read::GzDecoder;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -209,11 +210,14 @@ fn validate(dir: &Path) -> Result<()> {
 }
 
 pub fn current(root: &Path) -> Result<Option<PathBuf>> {
-    let dir = root.join(VERSION);
+    let dir = root.join(updates::active(root)?);
     if dir.is_symlink() {
         return Err(INVALID);
     }
     if !dir.try_exists().map_err(io_error)? {
+        if root.join("active").exists() {
+            return Err(INVALID);
+        }
         return Ok(None);
     }
     validate(&dir)?;
@@ -243,30 +247,47 @@ fn client() -> Result<reqwest::Client> {
         .map_err(|_| NETWORK)
 }
 
-async fn download(file: &mut File, progress: &impl Fn(Value)) -> Result<()> {
-    let url =
-        format!("https://github.com/ollama/ollama/releases/download/v{VERSION}/ollama-darwin.tgz");
+struct Package {
+    version: String,
+    size: u64,
+    digest: String,
+}
+impl Package {
+    fn initial() -> Self {
+        Self {
+            version: VERSION.to_owned(),
+            size: SIZE,
+            digest: SHA.to_owned(),
+        }
+    }
+    fn url(version: &str) -> String {
+        format!("https://github.com/ollama/ollama/releases/download/v{version}/ollama-darwin.tgz")
+    }
+}
+
+async fn download(file: &mut File, pkg: &Package, progress: &impl Fn(Value)) -> Result<()> {
+    let url = Package::url(&pkg.version);
     let mut response = client()?.get(url).send().await.map_err(|_| NETWORK)?;
     if response.status() != reqwest::StatusCode::OK {
         return Err(NETWORK);
     }
-    if response.content_length().is_some_and(|s| s != SIZE) {
+    if response.content_length().is_some_and(|s| s != pkg.size) {
         return Err(INVALID);
     }
     let mut total = 0;
     let mut last = 0;
     while let Some(chunk) = response.chunk().await.map_err(|_| NETWORK)? {
         total += chunk.len() as u64;
-        if total > SIZE {
+        if total > pkg.size {
             return Err(INVALID);
         }
         file.write_all(&chunk).map_err(io_error)?;
-        if total - last >= 512 * 1024 || total == SIZE {
+        if total - last >= 512 * 1024 || total == pkg.size {
             last = total;
-            progress(json!({"phase":"download","total":SIZE,"received":total}));
+            progress(json!({"phase":"download","total":pkg.size,"received":total}));
         }
     }
-    if total == SIZE {
+    if total == pkg.size {
         Ok(())
     } else {
         Err(NETWORK)
@@ -295,37 +316,57 @@ fn lock_root(root: &Path) -> Result<File> {
 
 async fn install(root: &Path, flag: Arc<AtomicBool>, progress: impl Fn(Value)) -> Result<()> {
     supported()?;
-    let lock = lock_root(root)?;
+    let _lock = lock_root(root)?;
     if current(root)?.is_some() {
         return Ok(());
     }
-    if fs2::available_space(root).map_err(io_error)? < SIZE + LIMIT {
+    let pkg = Package::initial();
+    let stage = stage_package(root, pkg, flag.clone(), progress).await?;
+    check_cancel(&flag)?;
+    fs::rename(stage.path().join("package"), root.join(VERSION)).map_err(io_error)
+}
+
+fn check_space(free: u64, archive_size: u64) -> Result<()> {
+    if free < archive_size + LIMIT {
         return Err("runtimeSpace");
     }
+    Ok(())
+}
+
+async fn stage_package(
+    root: &Path,
+    pkg: Package,
+    flag: Arc<AtomicBool>,
+    progress: impl Fn(Value),
+) -> Result<tempfile::TempDir> {
+    check_space(fs2::available_space(root).map_err(io_error)?, pkg.size)?;
     let stage = tempfile::Builder::new()
         .prefix(".staging-")
         .tempdir_in(root)
         .map_err(io_error)?;
     let archive = stage.path().join("download.tgz");
-    progress(json!({"phase":"download","total":SIZE,"received":0}));
+    progress(json!({"phase":"download","total":pkg.size,"received":0}));
     let mut file = File::create_new(&archive).map_err(io_error)?;
     tokio::select! {
-        result=download(&mut file,&progress)=>result?,
+        result=download(&mut file,&pkg,&progress)=>result?,
         _=async{while !flag.load(Ordering::Acquire){tokio::time::sleep(Duration::from_millis(100)).await;}}=>return Err("runtimeCancelled")
     }
     drop(file);
     progress(json!({"phase":"verify"}));
-    let dest = root.join(VERSION);
     tauri::async_runtime::spawn_blocking(move || {
-        let _lock = lock;
-        unpack(&archive, stage.path(), &dest, &flag)
+        unpack(&archive, stage.path(), &pkg, &flag)?;
+        Ok(stage)
     })
     .await
     .map_err(|_| STORAGE)?
 }
 
-fn unpack(archive: &Path, stage: &Path, dest: &Path, flag: &AtomicBool) -> Result<()> {
-    verify(File::open(archive).map_err(io_error)?, SIZE, SHA)?;
+fn unpack(archive: &Path, stage: &Path, pkg: &Package, flag: &AtomicBool) -> Result<()> {
+    verify(
+        File::open(archive).map_err(io_error)?,
+        pkg.size,
+        &pkg.digest,
+    )?;
     check_cancel(flag)?;
     let dir = stage.join("package");
     fs::create_dir(&dir).map_err(io_error)?;
@@ -341,7 +382,7 @@ fn unpack(archive: &Path, stage: &Path, dest: &Path, flag: &AtomicBool) -> Resul
     .map_err(io_error)?;
     validate(&dir)?;
     check_cancel(flag)?;
-    fs::rename(dir, dest).map_err(io_error)
+    Ok(())
 }
 
 #[tauri::command]
@@ -384,10 +425,11 @@ mod tests {
         unpack(
             Path::new(&archive),
             stage.path(),
-            &dest,
+            &Package::initial(),
             &AtomicBool::new(false),
         )
         .unwrap();
+        fs::rename(stage.path().join("package"), &dest).unwrap();
         assert_eq!(current(root.path()).unwrap(), Some(dest.join("ollama")));
         tauri::async_runtime::block_on(install(
             root.path(),
@@ -506,6 +548,13 @@ mod tests {
             Err(INVALID)
         );
         assert_eq!(tmp.path().read_dir().unwrap().count(), 0);
+    }
+
+    #[test]
+    fn insufficient_space_prevents_staging() {
+        assert_eq!(check_space(SIZE + LIMIT - 1, SIZE), Err("runtimeSpace"));
+        assert_eq!(check_space(SIZE + LIMIT, SIZE), Ok(()));
+        assert_eq!(io_error(io::ErrorKind::StorageFull.into()), "runtimeSpace");
     }
 
     #[test]

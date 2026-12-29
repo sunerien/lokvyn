@@ -17,6 +17,7 @@ export type Preferences = {
   startPage: (typeof startupPages)[number];
   runtimeRefresh: (typeof intervals)[number];
   autoStart: boolean;
+  engineChecks: boolean;
 };
 
 export const defaults: Preferences = {
@@ -25,6 +26,7 @@ export const defaults: Preferences = {
   startPage: "Installed models",
   runtimeRefresh: "5",
   autoStart: true,
+  engineChecks: false,
 };
 
 function readPreferences(): Preferences {
@@ -40,6 +42,7 @@ function readPreferences(): Preferences {
       runtimeRefresh:
         intervals.find((s) => s === refresh) ?? defaults.runtimeRefresh,
       autoStart: read("autoStart") !== "false",
+      engineChecks: read("engineChecks") === "true",
     };
   } catch {
     return defaults;

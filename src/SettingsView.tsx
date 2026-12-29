@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import type { Connection } from "./App";
 import { origin } from "./apiExample";
+import EngineUpdates from "./EngineUpdates";
 import CopyButton from "./CopyButton";
 import { Select } from "./FormControls";
 import { translate, type Locale } from "./i18n";
@@ -32,6 +33,8 @@ type Props = {
   connection: Connection;
   control: (restart: boolean) => void;
   controlling: boolean;
+  upgrade: (version: string) => Promise<void>;
+  updated: boolean;
   serviceError?: string;
   connect: (allowStart: boolean) => void;
   appVersion: string;
@@ -45,6 +48,8 @@ export default function SettingsView({
   connect,
   control,
   controlling,
+  upgrade,
+  updated,
   serviceError,
   appVersion,
 }: Props) {
@@ -229,6 +234,20 @@ export default function SettingsView({
             </div>
           </div>
         )}
+        {available && connection.source === "managed" && connection.owner && (
+          <EngineUpdates
+            key={connection.owner}
+            owner={connection.owner}
+            locale={locale}
+            busy={controlling}
+            automatic={preferences.engineChecks}
+            setAutomatic={(engineChecks) => update({ engineChecks })}
+            upgrade={upgrade}
+          />
+        )}
+        {available && updated && connection.source === "managed" && (
+          <p role="status">{t("Engine updated successfully.")}</p>
+        )}
         {owned && (
           <div className="settings-actions">
             <button
@@ -246,12 +265,12 @@ export default function SettingsView({
               {t("Stop Ollama")}
             </button>
             {controlling && <span role="status">{t("Updating service…")}</span>}
-            {serviceError && (
-              <span className="settings-warning" role="alert">
-                {t(serviceError)}
-              </span>
-            )}
           </div>
+        )}
+        {(available || owned) && serviceError && (
+          <p className="settings-warning" role="alert">
+            {t(serviceError)}
+          </p>
         )}
         {connection.state === "unavailable" && (
           <p className="settings-warning">
