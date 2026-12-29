@@ -1965,9 +1965,6 @@ h1 {
 .settings-view {
   gap: 16px;
 }
-.settings-view {
-  container-type: inline-size;
-}
 .settings-section {
   min-width: 0;
   overflow-wrap: anywhere;
@@ -2545,4 +2542,26 @@ h1 {
   width: 140px;
   max-width: 100%;
   accent-color: var(--brand);
+}
+
+.workspace-content > .software-update,
+.workspace-content > .settings-view {
+  min-height: auto;
+  flex: none;
+  container-type: inline-size;
+}
+.software-update {
+  margin-bottom: 16px;
+  font-size: 13px;
+}
+.update-offer {
+  border-top: 1px solid var(--line);
+  padding-block: 10px;
+}
+.update-notes {
+  max-height: 12rem;
+  overflow: auto;
+  line-height: 1.6;
+  margin-top: 6px;
+  white-space: pre-wrap;
 }

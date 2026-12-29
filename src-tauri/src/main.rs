@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod api_access;
+mod app_update;
 mod chat;
 #[cfg(target_os = "macos")]
 mod hardware;
@@ -2073,7 +2074,12 @@ async fn local_hardware() -> Option<serde_json::Value> {
 
 fn main() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .invoke_handler(tauri::generate_handler![
+            app_update::app_update_check,
+            app_update::app_update_install,
+            app_update::app_update_cancel,
+            app_update::app_update_recovery,
             local_hardware,
             api_access::ollama_api_check,
             api_access::ollama_api_test,

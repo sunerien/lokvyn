@@ -37,7 +37,6 @@ type Props = {
   updated: boolean;
   serviceError?: string;
   connect: (allowStart: boolean) => void;
-  appVersion: string;
 };
 
 export default function SettingsView({
@@ -51,7 +50,6 @@ export default function SettingsView({
   upgrade,
   updated,
   serviceError,
-  appVersion,
 }: Props) {
   const { locale, density, autoStart, runtimeRefresh, startPage } = preferences;
   const t = (key: string) => translate(locale, key);
@@ -308,10 +306,6 @@ export default function SettingsView({
             <Box size={16} />
             {t("Application")}
           </h2>
-        </div>
-        <div className="preference-row">
-          <span>{t("Application version")}</span>
-          <div>{appVersion || t("Version unavailable")}</div>
         </div>
         <div className="preference-row">
           <span>{t("Storage")}</span>

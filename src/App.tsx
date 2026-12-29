@@ -46,6 +46,7 @@ import {
   type InstalledModel,
 } from "./installedInventory";
 import { TextInput } from "./FormControls";
+import SoftwareUpdate from "./SoftwareUpdate";
 import SettingsView from "./SettingsView";
 import RuntimeSetup from "./RuntimeSetup";
 import {
@@ -1189,9 +1190,16 @@ export default function App() {
             {connection.state === "connecting" && connection.setup && (
               <RuntimeSetup step={connection.setup} locale={locale} />
             )}
+            <SoftwareUpdate
+              version={appVersion}
+              locale={locale}
+              inSettings={view === "Settings"}
+              automatic={preferences.appChecks}
+              setAutomatic={(appChecks) => update({ appChecks })}
+              review={() => setView("Settings")}
+            />
             {view === "Settings" ? (
               <SettingsView
-                appVersion={appVersion}
                 preferences={preferences}
                 update={update}
                 unsaved={unsaved}

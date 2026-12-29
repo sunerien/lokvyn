@@ -18,3 +18,7 @@ sha2 = "0.10"
 tar = { version = "0.4.46", default-features = false }
 tempfile = "3"
 semver = "1"
+tauri-plugin-updater = "2.14.1"
+
+[dev-dependencies]
+tauri = { version = "2", features = ["test"] }
