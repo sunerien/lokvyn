@@ -21,10 +21,12 @@ jobs:
       contents: read
     outputs:
       mode: ${{ steps.plan.outputs.mode }}
+      notes: ${{ steps.plan.outputs.notes }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          ref: ${{ github.sha }}
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -103,16 +105,17 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           MODE: ${{ needs.prepare.outputs.mode }}
+          NOTES: ${{ needs.prepare.outputs.notes }}
           SIGNING: ${{ needs.package.outputs.signing }}
         run: |
           tag=$GITHUB_REF_NAME
           dmg="Lokvyn_${tag#v}_aarch64.dmg"
           sha256sum "$dmg" | cmp - "$dmg.sha256"
-          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_REF" --jq .sha)" = "$GITHUB_SHA"
           flags=()
+          warning=""
           case "$SIGNING" in
             adhoc)
-              flags+=(--notes "This Apple Silicon build is ad hoc signed and has not been notarized by Apple. macOS may block it. [Verify the download and review the installation instructions](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/README.md#installation) before opening it.")
+              warning="This Apple Silicon build is ad hoc signed and has not been notarized by Apple. macOS may block it. [Verify the download and review the installation instructions](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/README.md#installation) before opening it."
               ;;
             developer-id) ;;
             *) exit 1 ;;
@@ -122,5 +125,20 @@ jobs:
             stable) ;;
             *) exit 1 ;;
           esac
+          if [[ "$NOTES" == generated ]]; then
+            flags+=(--generate-notes)
+            if [[ -n "$warning" ]]; then flags+=(--notes "$warning"); fi
+          else
+            [[ "$NOTES" =~ ^[0-9a-f]{64}$ ]] || exit 1
+            gh api -H "Accept: application/vnd.github.raw+json" \
+              "repos/$GITHUB_REPOSITORY/contents/docs/release-notes/$tag.md?ref=$GITHUB_SHA" > notes.md
+            printf '%s  notes.md\n' "$NOTES" | sha256sum -c -
+            {
+              if [[ -n "$warning" ]]; then printf '%s\n\n' "$warning"; fi
+              cat notes.md
+            } > release.md
+            flags+=(--notes-file release.md)
+          fi
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_REF" --jq .sha)" = "$GITHUB_SHA"
           gh release create "$tag" "$dmg" "$dmg.sha256" --repo "$GITHUB_REPOSITORY" \
-            --verify-tag --generate-notes --title "Lokvyn $tag" "${flags[@]}"
+            --verify-tag --title "Lokvyn $tag" "${flags[@]}"

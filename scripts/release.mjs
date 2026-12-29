@@ -1,5 +1,7 @@
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { lstatSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { env, stdout } from "node:process";
 
 export function releaseMode(event, ref, versions) {
@@ -18,6 +20,17 @@ export function releaseMode(event, ref, versions) {
     throw new Error("Expected a version tag matching v" + version);
   }
   return version.includes("-") ? "prerelease" : "stable";
+}
+
+export function releaseNotesDigest(tag, directory = "docs/release-notes") {
+  const path = join(directory, tag + ".md");
+  const file = lstatSync(path, { throwIfNoEntry: false });
+  if (!file) return "generated";
+  if (!file.isFile()) throw new Error(`Expected a regular file at ${path}`);
+  const body = readFileSync(path);
+  if (!body.toString("utf8").trim())
+    throw new Error(`Release notes are empty: ${path}`);
+  return createHash("sha256").update(body).digest("hex");
 }
 
 if (import.meta.main) {
@@ -45,4 +58,7 @@ if (import.meta.main) {
   ];
   const mode = releaseMode(env.GITHUB_EVENT_NAME, env.GITHUB_REF, versions);
   stdout.write("mode=" + mode + "\n");
+  if (mode !== "preview") {
+    stdout.write("notes=" + releaseNotesDigest("v" + versions[0]) + "\n");
+  }
 }
