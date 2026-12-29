@@ -1,59 +1,109 @@
-# <img src="src-tauri/icons/128x128.png" alt="" width="40" height="40" align="center" /> Lokvyn
-
-Lokvyn is a desktop GUI for local Ollama. You can discover and download models, search installed models by name, parameter count or quantization, and filter by running status. A single refresh updates both the installed list and the running status. Select a model to inspect its metadata and configuration, load or unload it, or manage its local name.
+<div align="center">
+  <img src="src-tauri/icons/128x128.png" width="88" height="88" alt="" />
+  <h1>Lokvyn</h1>
+  <p>A desktop app for Ollama on Mac. Compare models, manage downloads and chat locally.</p>
+  <p>
+    <a href="https://github.com/sunerien/lokvyn/releases/latest"><img src="https://img.shields.io/github/v/release/sunerien/lokvyn" alt="Latest release" /></a>
+    <a href="https://github.com/sunerien/lokvyn/actions/workflows/ci.yml"><img src="https://github.com/sunerien/lokvyn/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI on main" /></a>
+    <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-blue" alt="Apache License 2.0" /></a>
+  </p>
+  <p><strong>English</strong> · <a href="README.zh-CN.md">简体中文</a></p>
+  <p>
+    <a href="#installation">Installation</a> ·
+    <a href="#first-chat">First chat</a> ·
+    <a href="#model-management">Models</a> ·
+    <a href="#local-api">API</a> ·
+    <a href="#development">Development</a>
+  </p>
+</div>
 
 ## Installation
 
-Lokvyn targets **Apple Silicon Macs**. Install [Ollama](https://ollama.com/download/mac) separately to use models. The disk image contains only Lokvyn.
+**Apple Silicon Macs only.** Install [Ollama for macOS](https://ollama.com/download/mac) separately. The disk image contains only Lokvyn.
 
-1. Download the `.dmg` and its matching `.dmg.sha256` file from the same [GitHub release](https://github.com/sunerien/lokvyn/releases). Keep both files in Downloads with their original names.
-2. In Terminal, replace `0.1.0` below with the version you downloaded and run the following commands.
+1. Open the [latest release](https://github.com/sunerien/lokvyn/releases/latest) and save both the `.dmg` and its matching `.dmg.sha256` file to **Downloads**. Keep the original filenames.
+2. In Terminal, verify the download. For a different release, replace `0.1.0` with its version.
 
    ```sh
    cd ~/Downloads
    shasum -a 256 -c Lokvyn_0.1.0_aarch64.dmg.sha256
    ```
 
-3. Continue only if the expected DMG filename is followed by `OK`. If verification fails, discard both files. A matching checksum confirms the download matches the published file. It cannot establish who published it or whether the app is safe.
-4. Open the DMG, drag Lokvyn to Applications, eject the disk image and open Lokvyn from Applications.
+3. Check that the expected filename is followed by `OK` (for example, `Lokvyn_0.1.0_aarch64.dmg: OK`). Continue only if you trust the source. If verification fails, discard both files. The checksum confirms file integrity. It cannot verify the publisher or the safety of the app.
+4. Open the DMG, drag **Lokvyn** to **Applications**, eject the disk image and open Lokvyn from Applications.
 
-**First launch on macOS.** Releases marked **ad hoc** have no Apple Developer ID signature or Apple notarization. Gatekeeper may block them. If the only warning is that Apple cannot verify the developer or app, proceed only if you trust the source and understand the risk. After the blocked launch, go to **System Settings → Privacy & Security** and use **Open Anyway** for Lokvyn if available. See [Apple’s guidance](https://support.apple.com/en-us/102445).
+> [!IMPORTANT]
+> **First launch on macOS.** The v0.1.0 build is ad hoc signed. It has no Apple Developer ID signature or Apple notarization. If macOS blocks the app, review [Apple’s guidance](https://support.apple.com/en-us/102445). If the only warning concerns an unverified app or developer and you trust the source and accept the risk, look for **Open Anyway** under **System Settings → Privacy & Security**.
+>
+> **Stop if macOS reports malware, damage or tampering.** Keep Gatekeeper enabled and leave quarantine attributes intact.
 
-If macOS reports malware, damage or tampering, stop. Do not disable Gatekeeper or remove quarantine attributes.
+## First chat
 
-## Using Lokvyn
+1. Open **Settings → Test connection**. A successful check shows the local Ollama version.
+2. In **Discover**, open a model by name. Try a small text model such as `qwen2.5:0.5b`. Compare the available versions and download one that fits your Mac. Skip this step if you already have a local text model.
+3. Open **Chat**, select the model and ask “Suggest three names for a coffee shop.” Press **Enter**. The reply appears as the model generates it. Use **Shift + Enter** to insert a line break.
 
-Open a model in Chat or select one from the Chat toolbar. Chat supports installed local models that report text completion capability. Press Enter to send, or Shift + Enter for a new line. Replies render Markdown as they stream, including lists, headings, quotes, code blocks and tables. Copying a reply preserves the original Markdown. Links and image descriptions appear as text without loading external content. You can stop generation, retry an interrupted reply, or copy a response. Only completed turns are sent with your next message.
+To check the connection without downloading a model, open **API access → List models → Send request**. An empty list is a valid response.
 
-New chat starts a separate conversation. Open Chat history to search by title or model, continue a conversation, delete one chat or clear all chats. Each title comes from the first prompt. A chat is read-only when the original model is missing or its digest has changed. You can also read history while Ollama is offline.
+## Model management
 
-Lokvyn saves each turn in the local webview’s IndexedDB when the reply finishes, stops or fails. Chat history survives app restarts in the same profile. Drafts stay in memory. If a write fails, Lokvyn warns that changes are available only for this session. Deletion requires confirmation and cannot be undone. Chat supports local text models only.
+| Task              | Where to go                                                                                                                                                                                                                |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Choose a version  | **Discover** shows the default version, download size and quantization. **Hardware fit** estimates memory and disk needs. Longer contexts and other apps can increase memory use.                                          |
+| Manage a download | In **Downloads**, follow progress, pause, resume or cancel a transfer.                                                                                                                                                     |
+| Inspect a model   | In **Installed models**, search by name, parameter count or quantization. Filter by running status and select a model to inspect its metadata and configuration. One refresh updates both the list and the running status. |
+| Free memory       | In **Running models**, check memory and GPU memory usage. Choose **Unload** to release a model while keeping its files. Refresh manually or every 5, 10 or 30 seconds.                                                     |
 
-In API access, choose Ollama or OpenAI compatible and copy the base URL and model name into your client. List models works without a download. For text chat or embeddings, select a compatible local model and send a test request, or copy the cURL or Python example. Examples include the current input. Test requests do not enter Chat history. Lokvyn does not start a gateway or issue API keys.
+Unload a model before renaming or deleting it. **Duplicate** adds another name for the same weights. **Rename** creates the new name, verifies its digest and removes the old name. If the last step fails, refresh before retrying because both names may remain. Deleting a model requires confirmation.
 
-Duplicating a model creates another name for the same weights. Renaming copies the model, verifies the new tag against the original digest, then removes the old tag. If the last step fails, both names may remain. Refresh the list before retrying. Unload a model before renaming or deleting it. Deletion requires confirmation.
+## Chat and history
 
-The application connects only to `127.0.0.1:11434`. By default, when Ollama is installed and the service is not already running, Lokvyn starts `ollama serve` in the background without opening the Ollama GUI. An existing service is reused. If Ollama is unavailable, install it and retry from the application. The address is not configurable.
+**Chat** supports local models with text completion. Stop generation, retry an interrupted reply or copy the original Markdown. Headings, lists, quotes, code blocks and tables render as the reply streams. Links and image descriptions appear as text without loading external content. Only completed turns accompany your next message.
 
-## Settings
+Choose **New chat** to start over. In **Chat history**, search by title or model and resume a conversation. The first prompt supplies the title. History remains readable when Ollama is offline. If a model is missing or its digest has changed, the original chat becomes read-only.
 
-- Choose English or Simplified Chinese and standard or compact spacing. Select the page to open on the next launch. The defaults are English, standard spacing and Installed models.
-- Set the Running models refresh interval to 5, 10 or 30 seconds, or choose Manual to disable polling. Opening the page still refreshes the list.
-- Test the local connection, check the service version and copy the base URL. A connection test only reads the Ollama version. Turn off automatic startup to make launch and retry read-only as well. If Ollama is offline, you can start it once from Settings. Changing the switch leaves a running service alone.
-- Preferences are saved in this webview profile. Restore defaults asks for confirmation and resets only these preferences. It keeps downloaded models and chat history.
+## Local API
+
+In **API access**, select a protocol and copy the base URL and model name into your client.
+
+| Protocol          | Base URL                    |
+| ----------------- | --------------------------- |
+| Ollama            | `http://127.0.0.1:11434`    |
+| OpenAI compatible | `http://127.0.0.1:11434/v1` |
+
+Select a compatible model to test text chat or embeddings. Copied cURL and Python examples include your current input, so review them before sharing. Test requests stay out of Chat history. Lokvyn uses Ollama’s existing service and does not start an API gateway or issue keys.
+
+## Settings and local data
+
+- **Appearance.** Choose English or Simplified Chinese, standard or compact spacing and a startup page. Defaults are English, standard spacing and **Installed models**. Set the running list to **Manual** to disable polling. Opening the page still refreshes it.
+- **Connection.** Lokvyn reuses Ollama at `127.0.0.1:11434`. This address is fixed. By default, if Ollama is installed but offline, Lokvyn starts `ollama serve` in the background without opening the Ollama app. Disable **Start Ollama automatically** for read-only checks at launch and on retry. This leaves a running service alone.
+- **Network.** Chat and API tests use local Ollama. **Discover** sends search terms and filters to `ollama.com` and retrieves model details there. Downloading a model asks Ollama to fetch its files over the network.
+- **Storage.** Lokvyn saves conversations in the current webview profile’s IndexedDB when a reply finishes, stops or fails. Drafts stay in memory. Deleting one or all conversations requires confirmation and cannot be undone. **Restore defaults** asks for confirmation and resets only the preferences in this profile. Models and history stay in place.
+
+## Troubleshooting
+
+| Symptom                      | What to check                                                                                                                                |
+| ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| Ollama is offline            | Check that Ollama is installed. In **Settings**, choose **Start Ollama**, then **Test connection**. The test only reads the service version. |
+| A model is missing from Chat | Refresh **Installed models** and check that the model supports local text completion. An embedding-only model cannot answer a chat prompt.   |
+| A conversation is read-only  | Check the original model and its version. If you replaced the model, start a new chat with the installed version.                            |
+| History could not be saved   | Changes may last only for this session. Copy any replies you need before closing Lokvyn.                                                     |
 
 ## Development
 
-The initial development environment is macOS. Other operating systems and distribution formats are not yet confirmed or validated. Install Node.js 24, Rust and the macOS prerequisites described in the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/), including Xcode Command Line Tools.
+On macOS, install Node.js 24, Rust and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/), including Xcode Command Line Tools. Run these commands from the repository root.
 
 ```sh
 npm ci
 npm run tauri dev
 ```
 
-The desktop development command starts a local Vite server and opens the Tauri window. Ollama must be installed for model features; Lokvyn attempts to start its service automatically.
+This starts Vite and opens the Tauri window. Model features require Ollama. Other operating systems and packaging formats have not been validated.
 
-## Checks
+### Checks
+
+<details>
+<summary>Frontend, Rust and desktop build</summary>
 
 ```sh
 npm run format:check
@@ -67,22 +117,26 @@ cargo clippy --manifest-path src-tauri/Cargo.toml --locked -- -D warnings
 npm run tauri build
 ```
 
-CI runs on pull requests and pushes to `main`. Each new PR update cancels the previous run for that PR. Ubuntu checks the workflows with actionlint, checks shell syntax, runs the frontend and release tests, and builds the frontend.
+[CI](.github/workflows/ci.yml) runs on pull requests and pushes to `main`. New PR updates cancel earlier runs for the same PR. Ubuntu checks workflow and shell syntax, runs frontend and release tests and builds the frontend. PRs limited to documentation and [listed CI or release tooling](scripts/ci-scope.sh) skip macOS. Other PRs and every push to `main` run the Rust checks and build and verify the app bundle on macOS, with Cargo dependencies and compiled artifacts cached.
 
-PRs limited to documentation and the [listed CI and release scripts](scripts/ci-scope.sh) skip macOS. Changes to the app, icons, dependencies or any unlisted path run the Rust checks and Tauri build on macOS, even in mixed PRs. Every push to `main` runs the full suite. The macOS job caches Cargo dependencies and their compiled artifacts for `src-tauri`.
+</details>
 
-The desktop job builds and verifies the app bundle. See [macOS packaging and releases](docs/releases.md) for DMG builds, preview artifacts, signing and tag-based releases.
+<details>
+<summary>Local Ollama integration and model lifecycle</summary>
 
-With a local Ollama server running, verify the real connection separately:
+With Ollama running, use the first command for a connection check or the second for all read-only local integration checks.
 
 ```sh
 cargo test --manifest-path src-tauri/Cargo.toml --locked connects_to_local_ollama -- --ignored
-```
-
-Read-only local-service integration checks:
-
-```sh
 cargo test --manifest-path src-tauri/Cargo.toml --locked -- --ignored
 ```
 
-To manually verify model lifecycle controls, run `npm run tauri dev`, open an installed model's details, load it, refresh running status, then unload it and refresh again. Confirm the loaded state follows Ollama's `/api/ps` response. Loading uses Ollama's default keep-alive behavior and does not start or stop the Ollama service. These lifecycle actions change local model runtime state; perform this check only when it is safe to load and unload a model on the machine.
+For a manual lifecycle check, run `npm run tauri dev`, open an installed model, load it and refresh. Unload it and refresh again. Compare both states with Ollama’s `/api/ps`. This changes runtime state and uses Ollama’s default keep-alive behavior. It leaves the service running. Only do this when loading and unloading the model is safe.
+
+</details>
+
+See [macOS packaging and releases](docs/releases.md) for preview builds, signing and tag-based releases. When [reporting an issue](https://github.com/sunerien/lokvyn/issues/new), include your macOS and Ollama versions and steps to reproduce. Remove private prompts and credentials from logs.
+
+## License
+
+Lokvyn is licensed under the [Apache License 2.0](LICENSE). The [v0.1.0 release](https://github.com/sunerien/lokvyn/blob/v0.1.0/LICENSE) was distributed under GPLv3.
