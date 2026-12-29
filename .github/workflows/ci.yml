@@ -12,6 +12,32 @@ permissions:
   contents: read
 
 jobs:
+  workflow:
+    runs-on: ubuntu-latest
+    outputs:
+      desktop: ${{ steps.scope.outputs.desktop }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # PR comparisons need the merge base, including for forks.
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Determine whether macOS is needed
+        id: scope
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: bash scripts/ci-scope.sh >> "$GITHUB_OUTPUT"
+      - name: Check workflow definitions and shell scripts
+        run: |
+          curl --fail --silent --show-error --location --retry 3 --connect-timeout 10 --max-time 60 \
+            https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz \
+            -o "$RUNNER_TEMP/actionlint.tar.gz"
+          echo "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  $RUNNER_TEMP/actionlint.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/actionlint.tar.gz" -C "$RUNNER_TEMP" actionlint
+          "$RUNNER_TEMP/actionlint"
+          for script in scripts/*.sh; do bash -n "$script"; done
+
   frontend:
     runs-on: ubuntu-latest
     steps:
@@ -28,6 +54,8 @@ jobs:
       - run: npm run build
 
   desktop:
+    needs: workflow
+    if: ${{ !cancelled() && needs.workflow.outputs.desktop != 'false' }}
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
