@@ -153,6 +153,7 @@ pub(super) async fn ollama_manage_model(
     expected_digest: String,
     destination: Option<String>,
 ) -> Result<(), String> {
+    let _activity = super::service::activity()?;
     let _mutation = MUTATION_LOCK.try_lock().map_err(|_| "busy")?;
     let _pull = super::OLLAMA_PULL_LOCK.try_lock().map_err(|_| "busy")?;
     manage(

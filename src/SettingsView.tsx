@@ -30,6 +30,9 @@ type Props = {
   update: (changes: Partial<Preferences>) => void;
   unsaved: boolean;
   connection: Connection;
+  control: (restart: boolean) => void;
+  controlling: boolean;
+  serviceError?: string;
   connect: (allowStart: boolean) => void;
   appVersion: string;
 };
@@ -40,6 +43,9 @@ export default function SettingsView({
   unsaved,
   connection,
   connect,
+  control,
+  controlling,
+  serviceError,
   appVersion,
 }: Props) {
   const { locale, density, autoStart, runtimeRefresh, startPage } = preferences;
@@ -47,6 +53,7 @@ export default function SettingsView({
   const [confirming, setConfirming] = useState(false);
   const checking = connection.state === "connecting";
   const available = connection.state === "connected";
+  const owned = !checking && !!connection.owner;
   return (
     <section className="settings-view">
       <div className="settings-section">
@@ -177,14 +184,14 @@ export default function SettingsView({
                 {t("Last check")} · {connection.probeMs} ms
               </span>
             )}
-            {connection.state === "unavailable" && (
+            {connection.state === "unavailable" && !owned && (
               <button className="text-button" onClick={() => connect(true)}>
                 {t("Start Ollama")}
               </button>
             )}
             <button
               className="text-button"
-              disabled={checking}
+              disabled={checking || controlling}
               onClick={() => connect(false)}
             >
               <RefreshCw size={14} />
@@ -208,6 +215,44 @@ export default function SettingsView({
             )}
           </div>
         </div>
+        {(available || owned) && (
+          <div className="preference-row">
+            <span>{t("Runtime source")}</span>
+            <div className="setting-value">
+              {t(
+                connection.source === "external"
+                  ? "External service"
+                  : connection.source === "managed"
+                    ? "Managed by Lokvyn"
+                    : "System installation started by Lokvyn",
+              )}
+            </div>
+          </div>
+        )}
+        {owned && (
+          <div className="settings-actions">
+            <button
+              className="text-button"
+              disabled={controlling}
+              onClick={() => control(true)}
+            >
+              {t("Restart Ollama")}
+            </button>
+            <button
+              className="text-button"
+              disabled={controlling}
+              onClick={() => control(false)}
+            >
+              {t("Stop Ollama")}
+            </button>
+            {controlling && <span role="status">{t("Updating service…")}</span>}
+            {serviceError && (
+              <span className="settings-warning" role="alert">
+                {t(serviceError)}
+              </span>
+            )}
+          </div>
+        )}
         {connection.state === "unavailable" && (
           <p className="settings-warning">
             {t(

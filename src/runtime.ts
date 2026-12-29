@@ -1,9 +1,28 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
+export type ServiceInfo = {
+  version: string;
+  source: "managed" | "system" | "external";
+  owner?: number;
+};
+export function serviceInfo(value: string | ServiceInfo): ServiceInfo {
+  return typeof value === "string"
+    ? { version: value, source: "external" }
+    : value;
+}
+
 export type Setup =
   | { phase: "download"; received: number; total: number }
   | { phase: "verify" | "starting" | "prepare" };
 
 const messages: Record<string, string> = {
+  runtimeInUse:
+    "Wait for active requests and downloads to finish before restarting or stopping Ollama.",
+  runtimeStop: "Could not stop Ollama. Check the service and retry.",
+  runtimeExternal: "The service changed. Test the connection before retrying.",
+  runtimeTimeout:
+    "Ollama took too long to start. Check available memory and retry.",
+  runtimeStarting:
+    "Ollama is already starting. Check the connection again shortly.",
   runtimeCancelled: "Setup cancelled. Retry when you’re ready.",
   runtimePort: "Port 11434 is in use. Check the local service before retrying.",
   runtimePlatform:

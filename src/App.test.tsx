@@ -3542,6 +3542,121 @@ describe("workspace preferences", () => {
     fireEvent.click(screen.getByRole("combobox", { name }));
     fireEvent.click(screen.getByRole("option", { name: option }));
   }
+  it("shows ownership, blocks disruptive restarts and stops only an owned process", async () => {
+    vi.mocked(invoke).mockImplementation(async (command) => {
+      if (command === "ollama_connection")
+        return { version: "0.40.26", source: "managed", owner: 7 };
+      if (command === "runtime_control") {
+        if (!canStop) throw "runtimeInUse";
+        return null;
+      }
+      return [];
+    });
+    let canStop = false;
+    render(<App />);
+    await screen.findByText("Connected");
+    openSettings();
+    await screen.findByText("Managed by Lokvyn");
+    fireEvent.click(screen.getByRole("button", { name: "Restart Ollama" }));
+    expect(await screen.findByText(/Wait for active requests/)).toBeTruthy();
+    expect(screen.getByText("Connected")).toBeTruthy();
+    canStop = true;
+    fireEvent.click(screen.getByRole("button", { name: "Stop Ollama" }));
+    expect(
+      await screen.findByRole("button", { name: "Start Ollama" }),
+    ).toBeTruthy();
+    expect(invoke).toHaveBeenCalledWith("runtime_control", {
+      owner: 7,
+      restart: false,
+    });
+  });
+  it.each(["Stop", "Restart"])(
+    "keeps %s available for an owned child during a failed health check",
+    async (action) => {
+      const child = { source: "managed", owner: 7 };
+      vi.mocked(invoke).mockImplementation(async (command) => {
+        if (command === "ollama_connection")
+          return { ...child, version: "0.40.26" };
+        if (command === "ollama_probe") throw child;
+        if (command === "runtime_control")
+          return action === "Restart"
+            ? { ...child, owner: 8, version: "0.40.26" }
+            : null;
+        return [];
+      });
+      render(<App />);
+      await screen.findByText("Connected");
+      openSettings();
+      fireEvent(window, new Event("focus"));
+      await screen.findByText("Unavailable");
+      expect(screen.queryByText("Ollama 0.40.26")).toBeNull();
+      expect(screen.getByText("Managed by Lokvyn")).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "Start Ollama" })).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "Test connection" }));
+      await screen.findByText("Unavailable");
+      fireEvent.click(screen.getByRole("button", { name: action + " Ollama" }));
+      expect(invoke).toHaveBeenCalledWith("runtime_control", {
+        owner: 7,
+        restart: action === "Restart",
+      });
+      if (action === "Restart") await screen.findByText("Connected");
+      else await screen.findByRole("button", { name: "Start Ollama" });
+      expect(
+        vi
+          .mocked(invoke)
+          .mock.calls.filter(([cmd]) => cmd === "ollama_connection"),
+      ).toHaveLength(1);
+    },
+  );
+
+  it("drops unhealthy child controls when the backend reports its exit", async () => {
+    const child = { source: "system", owner: 6 };
+    let alive = true;
+    vi.mocked(invoke).mockImplementation(async (command) => {
+      if (command === "ollama_connection")
+        return { ...child, version: "0.40.16" };
+      if (command === "ollama_probe") throw alive ? child : "unavailable";
+      return [];
+    });
+    render(<App />);
+    await screen.findByText("Connected");
+    openSettings();
+    fireEvent(window, new Event("focus"));
+    await screen.findByText("Unavailable");
+    expect(screen.getByRole("button", { name: "Stop Ollama" })).toBeTruthy();
+    alive = false;
+    fireEvent(window, new Event("focus"));
+    await screen.findByRole("button", { name: "Start Ollama" });
+    expect(screen.queryByRole("button", { name: "Stop Ollama" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Restart Ollama" })).toBeNull();
+    expect(
+      screen.queryByText("System installation started by Lokvyn"),
+    ).toBeNull();
+  });
+  it("drops owned controls when a replacement service reports the same version", async () => {
+    vi.mocked(invoke).mockImplementation(async (cmd) => {
+      if (cmd === "ollama_connection")
+        return { version: "0.40.26", source: "system", owner: 6 };
+      if (cmd === "ollama_probe")
+        return { version: "0.40.26", source: "external" };
+      return [];
+    });
+    render(<App />);
+    await screen.findByText("Connected");
+    openSettings();
+    await screen.findByText("System installation started by Lokvyn");
+    fireEvent(window, new Event("focus"));
+    await screen.findByText("External service");
+    expect(screen.queryByRole("button", { name: "Stop Ollama" })).toBeNull();
+  });
+  it("never offers stop or restart for an external process", async () => {
+    render(<App />);
+    await screen.findByText("Connected");
+    openSettings();
+    expect(await screen.findByText("External service")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Stop Ollama" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Restart Ollama" })).toBeNull();
+  });
   it("tracks external stops and restarts in Settings without starting Ollama or reloading unchanged inventories", async () => {
     vi.useFakeTimers();
     let version: string | null = "0.1.0";

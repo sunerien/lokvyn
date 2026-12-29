@@ -200,6 +200,7 @@ pub(super) async fn ollama_chat(
     messages: Vec<Value>,
     on_chunk: Channel<String>,
 ) -> ChatResult<String> {
+    let _activity = super::service::activity()?;
     with_cancellation(
         request_id,
         generate(BASE, &model_name, digest.as_deref(), messages, |text| {

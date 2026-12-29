@@ -48,7 +48,13 @@ import {
 import { TextInput } from "./FormControls";
 import SettingsView from "./SettingsView";
 import RuntimeSetup from "./RuntimeSetup";
-import { installRuntime, setupError, type Setup } from "./runtime";
+import {
+  installRuntime,
+  setupError,
+  serviceInfo,
+  type ServiceInfo,
+  type Setup,
+} from "./runtime";
 import { usePreferences } from "./preferences";
 import { translate, type Locale } from "./i18n";
 
@@ -56,8 +62,38 @@ const ChatView = lazy(() => import("./ChatView"));
 
 export type Connection =
   | { state: "connecting"; setup?: Setup }
-  | { state: "connected"; version: string; probeMs?: number }
-  | { state: "unavailable"; reason?: string };
+  | ({ state: "connected"; probeMs?: number } & ServiceInfo)
+  | {
+      state: "unavailable";
+      reason?: string;
+      owner?: number;
+      source?: "system" | "managed";
+    };
+
+function unavailable(
+  error: unknown,
+): Extract<Connection, { state: "unavailable" }> {
+  if (
+    error &&
+    typeof error === "object" &&
+    "owner" in error &&
+    "source" in error &&
+    typeof error.owner === "number" &&
+    Number.isSafeInteger(error.owner) &&
+    error.owner > 0 &&
+    (error.source === "managed" || error.source === "system")
+  ) {
+    return {
+      state: "unavailable",
+      owner: error.owner,
+      source: error.source,
+      reason:
+        "Ollama is running but not responding. You can stop or restart it in Settings.",
+    };
+  }
+  return { state: "unavailable", reason: setupError(error) };
+}
+
 export type Models =
   | { state: "loading" }
   | { state: "loaded"; models: InstalledModel[]; stale?: boolean }
@@ -176,8 +212,40 @@ export default function App() {
     state: "connecting",
   });
   // Changing a preference alone must not restart or stop a running service.
+  const [controlling, setControlling] = useState(false);
+  const [serviceError, setServiceError] = useState<string>();
+  async function control(restart: boolean) {
+    if (controlling || connection.state === "connecting" || !connection.owner)
+      return;
+    setControlling(true);
+    setServiceError(undefined);
+    try {
+      const next = await invoke<ServiceInfo | null>("runtime_control", {
+        owner: connection.owner,
+        restart,
+      });
+      setConnection(
+        next
+          ? { state: "connected", ...next }
+          : { state: "unavailable", reason: "Ollama was stopped." },
+      );
+    } catch (error) {
+      if (
+        error === "runtimeInUse" ||
+        error === "runtimeBusy" ||
+        error === "runtimeStop"
+      ) {
+        setServiceError(setupError(error));
+      } else {
+        setConnection({ state: "unavailable", reason: setupError(error) });
+      }
+    } finally {
+      setControlling(false);
+    }
+  }
   const [attempt, setAttempt] = useState({ allowStart: autoStart });
   function connect(allowStart: boolean) {
+    setServiceError(undefined);
     setConnection({ state: "connecting" });
     setAttempt({ allowStart });
   }
@@ -249,15 +317,16 @@ export default function App() {
     let active = true;
     const started = performance.now();
     async function run() {
-      if (!attempt.allowStart) return invoke<string>("ollama_probe");
+      if (!attempt.allowStart)
+        return invoke<ServiceInfo | string>("ollama_probe");
       try {
-        return await invoke<string>("ollama_connection");
+        return await invoke<ServiceInfo | string>("ollama_connection");
       } catch (error) {
         if (!active || error !== "runtimeMissing") throw error;
         await installRuntime((setup) => {
           if (active) setConnection({ state: "connecting", setup });
         });
-        return invoke<string>("ollama_connection");
+        return invoke<ServiceInfo | string>("ollama_connection");
       }
     }
     run().then(
@@ -265,15 +334,14 @@ export default function App() {
         if (active)
           setConnection({
             state: "connected",
-            version,
+            ...serviceInfo(version),
             probeMs: attempt.allowStart
               ? undefined
               : Math.round(performance.now() - started),
           });
       },
       (error: unknown) => {
-        if (active)
-          setConnection({ state: "unavailable", reason: setupError(error) });
+        if (active) setConnection(unavailable(error));
       },
     );
     return () => {
@@ -283,7 +351,9 @@ export default function App() {
 
   // A manual connection attempt takes precedence over an older background probe.
   const watchConnection =
-    view === "Settings" && connection.state !== "connecting";
+    !controlling &&
+    connection.state !== "connecting" &&
+    (view === "Settings" || !!connection.owner);
   useEffect(() => {
     if (!watchConnection) return;
     let active = true;
@@ -292,21 +362,28 @@ export default function App() {
       if (document.hidden || pending) return;
       pending = true;
       try {
-        const version = await invoke<string>("ollama_probe");
+        const next = serviceInfo(
+          await invoke<ServiceInfo | string>("ollama_probe"),
+        );
         if (!active || document.hidden) return;
         // Keep the same object on success to avoid refreshing both inventories.
         setConnection((current) =>
-          current.state === "connected" && current.version === version
+          current.state === "connected" &&
+          current.version === next.version &&
+          current.owner === next.owner &&
+          current.source === next.source
             ? current
-            : { state: "connected", version },
+            : { state: "connected", ...next },
         );
-      } catch {
-        if (active && !document.hidden)
-          setConnection((current) =>
-            current.state === "unavailable"
-              ? current
-              : { state: "unavailable" },
-          );
+      } catch (error) {
+        if (!active || document.hidden) return;
+        const next = unavailable(error);
+        // Preserve actionable setup errors while offline, but drop exited children.
+        setConnection((current) =>
+          current.state === "unavailable" && current.owner === next.owner
+            ? current
+            : next,
+        );
       } finally {
         pending = false;
       }
@@ -1069,6 +1146,9 @@ export default function App() {
                 unsaved={unsaved}
                 connection={connection}
                 connect={connect}
+                control={control}
+                controlling={controlling}
+                serviceError={serviceError}
               />
             ) : (
               <>
