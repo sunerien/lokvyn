@@ -37,6 +37,17 @@ beforeEach(() => {
     });
 });
 afterEach(() => cleanup());
+it("keeps Software Update directly between Workspace and Local Ollama", async () => {
+  render(<App />);
+  await screen.findByText("Disconnected");
+  settings();
+  const sections = screen.getAllByRole("heading", { level: 2 });
+  expect(sections.slice(0, 3).map((h) => h.textContent)).toEqual([
+    "Workspace",
+    "Software Update",
+    "Local Ollama",
+  ]);
+});
 it("checks without Ollama and defers the offer without installing", async () => {
   render(<App />);
   await screen.findByText("Disconnected");

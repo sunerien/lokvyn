@@ -1965,6 +1965,14 @@ h1 {
 .settings-view {
   gap: 16px;
 }
+.workspace-content > .settings-view {
+  min-height: auto;
+  flex: none;
+  container-type: inline-size;
+}
+.software-update {
+  font-size: 13px;
+}
 .settings-section {
   min-width: 0;
   overflow-wrap: anywhere;
@@ -2544,16 +2552,6 @@ h1 {
   accent-color: var(--brand);
 }
 
-.workspace-content > .software-update,
-.workspace-content > .settings-view {
-  min-height: auto;
-  flex: none;
-  container-type: inline-size;
-}
-.software-update {
-  margin-bottom: 16px;
-  font-size: 13px;
-}
 .update-offer {
   border-top: 1px solid var(--line);
   padding-block: 10px;

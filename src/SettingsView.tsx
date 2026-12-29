@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import {
   Box,
   RefreshCw,
@@ -30,6 +30,7 @@ type Props = {
   preferences: Preferences;
   update: (changes: Partial<Preferences>) => void;
   unsaved: boolean;
+  softwareUpdate: ReactNode;
   connection: Connection;
   control: (restart: boolean) => void;
   controlling: boolean;
@@ -43,6 +44,7 @@ export default function SettingsView({
   preferences,
   update,
   unsaved,
+  softwareUpdate,
   connection,
   connect,
   control,
@@ -175,6 +177,7 @@ export default function SettingsView({
           />
         </div>
       </div>
+      {softwareUpdate}
       <div className="settings-section">
         <div className="settings-heading">
           <h2>
