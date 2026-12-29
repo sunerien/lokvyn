@@ -63,7 +63,37 @@ const ChatView = lazy(() => import("./ChatView"));
 export type Connection =
   | { state: "connecting"; setup?: Setup }
   | ({ state: "connected"; probeMs?: number } & ServiceInfo)
-  | { state: "unavailable"; reason?: string };
+  | {
+      state: "unavailable";
+      reason?: string;
+      owner?: number;
+      source?: "system" | "managed";
+    };
+
+function unavailable(
+  error: unknown,
+): Extract<Connection, { state: "unavailable" }> {
+  if (
+    error &&
+    typeof error === "object" &&
+    "owner" in error &&
+    "source" in error &&
+    typeof error.owner === "number" &&
+    Number.isSafeInteger(error.owner) &&
+    error.owner > 0 &&
+    (error.source === "managed" || error.source === "system")
+  ) {
+    return {
+      state: "unavailable",
+      owner: error.owner,
+      source: error.source,
+      reason:
+        "Ollama is running but not responding. You can stop or restart it in Settings.",
+    };
+  }
+  return { state: "unavailable", reason: setupError(error) };
+}
+
 export type Models =
   | { state: "loading" }
   | { state: "loaded"; models: InstalledModel[]; stale?: boolean }
@@ -220,8 +250,9 @@ export default function App() {
       try {
         const next = serviceInfo(await invoke<ServiceInfo>("ollama_probe"));
         setConnection({ state: "connected", ...next });
-      } catch {
-        setConnection({ state: "unavailable", reason });
+      } catch (probeError) {
+        const next = unavailable(probeError);
+        setConnection(next.owner ? next : { ...next, reason });
       }
     } finally {
       active = false;
@@ -230,7 +261,7 @@ export default function App() {
     }
   }
   async function control(restart: boolean) {
-    if (controlling || connection.state !== "connected" || !connection.owner)
+    if (controlling || connection.state === "connecting" || !connection.owner)
       return;
     setControlling(true);
     setUpdated(false);
@@ -358,8 +389,7 @@ export default function App() {
           });
       },
       (error: unknown) => {
-        if (active)
-          setConnection({ state: "unavailable", reason: setupError(error) });
+        if (active) setConnection(unavailable(error));
       },
     );
     return () => {
@@ -371,8 +401,7 @@ export default function App() {
   const watchConnection =
     !controlling &&
     connection.state !== "connecting" &&
-    (view === "Settings" ||
-      (connection.state === "connected" && !!connection.owner));
+    (view === "Settings" || !!connection.owner);
   useEffect(() => {
     if (!watchConnection) return;
     let active = true;
@@ -394,13 +423,15 @@ export default function App() {
             ? current
             : { state: "connected", ...next },
         );
-      } catch {
-        if (active && !document.hidden)
-          setConnection((current) =>
-            current.state === "unavailable"
-              ? current
-              : { state: "unavailable" },
-          );
+      } catch (error) {
+        if (!active || document.hidden) return;
+        const next = unavailable(error);
+        // Preserve actionable setup errors while offline, but drop exited children.
+        setConnection((current) =>
+          current.state === "unavailable" && current.owner === next.owner
+            ? current
+            : next,
+        );
       } finally {
         pending = false;
       }

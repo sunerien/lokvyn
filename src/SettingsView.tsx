@@ -58,6 +58,7 @@ export default function SettingsView({
   const [confirming, setConfirming] = useState(false);
   const checking = connection.state === "connecting";
   const available = connection.state === "connected";
+  const owned = !checking && !!connection.owner;
   return (
     <section className="settings-view">
       <div className="settings-section">
@@ -188,7 +189,7 @@ export default function SettingsView({
                 {t("Last check")} · {connection.probeMs} ms
               </span>
             )}
-            {connection.state === "unavailable" && (
+            {connection.state === "unavailable" && !owned && (
               <button className="text-button" onClick={() => connect(true)}>
                 {t("Start Ollama")}
               </button>
@@ -219,7 +220,7 @@ export default function SettingsView({
             )}
           </div>
         </div>
-        {available && (
+        {(available || owned) && (
           <div className="preference-row">
             <span>{t("Runtime source")}</span>
             <div className="setting-value">
@@ -247,7 +248,7 @@ export default function SettingsView({
         {available && updated && connection.source === "managed" && (
           <p role="status">{t("Engine updated successfully.")}</p>
         )}
-        {available && connection.owner && (
+        {owned && (
           <div className="settings-actions">
             <button
               className="text-button"
@@ -266,7 +267,7 @@ export default function SettingsView({
             {controlling && <span role="status">{t("Updating service…")}</span>}
           </div>
         )}
-        {available && serviceError && (
+        {(available || owned) && serviceError && (
           <p className="settings-warning" role="alert">
             {t(serviceError)}
           </p>

@@ -3572,6 +3572,69 @@ describe("workspace preferences", () => {
       restart: false,
     });
   });
+  it.each(["Stop", "Restart"])(
+    "keeps %s available for an owned child during a failed health check",
+    async (action) => {
+      const child = { source: "managed", owner: 7 };
+      vi.mocked(invoke).mockImplementation(async (command) => {
+        if (command === "ollama_connection")
+          return { ...child, version: "0.40.26" };
+        if (command === "ollama_probe") throw child;
+        if (command === "runtime_control")
+          return action === "Restart"
+            ? { ...child, owner: 8, version: "0.40.26" }
+            : null;
+        return [];
+      });
+      render(<App />);
+      await screen.findByText("Connected");
+      openSettings();
+      fireEvent(window, new Event("focus"));
+      await screen.findByText("Unavailable");
+      expect(screen.queryByText("Ollama 0.40.26")).toBeNull();
+      expect(screen.getByText("Managed by Lokvyn")).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "Start Ollama" })).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "Test connection" }));
+      await screen.findByText("Unavailable");
+      fireEvent.click(screen.getByRole("button", { name: action + " Ollama" }));
+      expect(invoke).toHaveBeenCalledWith("runtime_control", {
+        owner: 7,
+        restart: action === "Restart",
+      });
+      if (action === "Restart") await screen.findByText("Connected");
+      else await screen.findByRole("button", { name: "Start Ollama" });
+      expect(
+        vi
+          .mocked(invoke)
+          .mock.calls.filter(([cmd]) => cmd === "ollama_connection"),
+      ).toHaveLength(1);
+    },
+  );
+
+  it("drops unhealthy child controls when the backend reports its exit", async () => {
+    const child = { source: "system", owner: 6 };
+    let alive = true;
+    vi.mocked(invoke).mockImplementation(async (command) => {
+      if (command === "ollama_connection")
+        return { ...child, version: "0.40.16" };
+      if (command === "ollama_probe") throw alive ? child : "unavailable";
+      return [];
+    });
+    render(<App />);
+    await screen.findByText("Connected");
+    openSettings();
+    fireEvent(window, new Event("focus"));
+    await screen.findByText("Unavailable");
+    expect(screen.getByRole("button", { name: "Stop Ollama" })).toBeTruthy();
+    alive = false;
+    fireEvent(window, new Event("focus"));
+    await screen.findByRole("button", { name: "Start Ollama" });
+    expect(screen.queryByRole("button", { name: "Stop Ollama" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Restart Ollama" })).toBeNull();
+    expect(
+      screen.queryByText("System installation started by Lokvyn"),
+    ).toBeNull();
+  });
   it("drops owned controls when a replacement service reports the same version", async () => {
     vi.mocked(invoke).mockImplementation(async (cmd) => {
       if (cmd === "ollama_connection")
@@ -3658,6 +3721,7 @@ describe("workspace preferences", () => {
       "Automatic recovery failed. Check the local service, then start the previous engine from Settings.",
     ],
     ["runtimeCancelled", "Update cancelled. The existing engine is unchanged."],
+    ["runtimeNetwork", "Download interrupted. Check your network and retry."],
   ])("explains %s after probing the active service", async (error, message) => {
     vi.mocked(invoke).mockImplementation(async (command) => {
       if (command === "ollama_connection")
@@ -3665,8 +3729,10 @@ describe("workspace preferences", () => {
       if (command === "runtime_check")
         return { version: "0.40.26", size: 199141603 };
       if (command === "runtime_upgrade") throw error;
+      if (command === "runtime_control") return null;
       if (command === "ollama_probe") {
         if (error === "updateRecovery") throw "offline";
+        if (error === "runtimeNetwork") throw { source: "managed", owner: 5 };
         return { source: "managed", owner: 5, version: "0.40.25" };
       }
       return [];
@@ -3684,7 +3750,22 @@ describe("workspace preferences", () => {
     expect(await screen.findByText(message)).toBeTruthy();
     if (error === "updateRecovery")
       expect(screen.getByRole("button", { name: "Start Ollama" })).toBeTruthy();
-    else expect(screen.getByText("Ollama 0.40.25")).toBeTruthy();
+    else if (error === "runtimeNetwork") {
+      expect(screen.getByText("Unavailable")).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "Start Ollama" })).toBeNull();
+      expect(
+        screen.queryByRole("button", { name: "Check for engine updates" }),
+      ).toBeNull();
+      expect(
+        screen.getByRole("button", { name: "Restart Ollama" }),
+      ).toBeTruthy();
+      fireEvent.click(screen.getByRole("button", { name: "Stop Ollama" }));
+      expect(invoke).toHaveBeenCalledWith("runtime_control", {
+        owner: 5,
+        restart: false,
+      });
+      await screen.findByRole("button", { name: "Start Ollama" });
+    } else expect(screen.getByText("Ollama 0.40.25")).toBeTruthy();
   });
 
   it.each([

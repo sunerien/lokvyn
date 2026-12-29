@@ -159,17 +159,29 @@ pub(super) async fn connect(app: &AppHandle) -> Result<Value> {
     start(OLLAMA_VERSION_URL, &paths, Duration::from_secs(15), source).await
 }
 
-#[tauri::command]
-pub async fn ollama_probe() -> Result<Value> {
-    check_version(OLLAMA_VERSION_URL, Duration::from_secs(3))
-        .await
-        .map(status)
+// An HTTP failure says nothing about whether our child is still running.
+// Return only live ownership data, never a stale version or the OS process ID.
+fn connection_error(error: &'static str, slot: &mut Option<Owned>) -> Value {
+    match live(slot) {
+        Some(child) => json!({"owner": child.id, "source": child.source}),
+        None => json!(error),
+    }
 }
 
 #[tauri::command]
-pub async fn ollama_connection(app: AppHandle) -> Result<Value> {
+pub async fn ollama_probe() -> std::result::Result<Value, Value> {
+    check_version(OLLAMA_VERSION_URL, Duration::from_secs(3))
+        .await
+        .map(status)
+        .map_err(|error| connection_error(error, &mut PROCESS.lock().unwrap()))
+}
+
+#[tauri::command]
+pub async fn ollama_connection(app: AppHandle) -> std::result::Result<Value, Value> {
     let _guard = OLLAMA_START_LOCK.lock().await;
-    connect(&app).await
+    connect(&app)
+        .await
+        .map_err(|error| connection_error(error, &mut PROCESS.lock().unwrap()))
 }
 
 #[tauri::command]
@@ -258,6 +270,10 @@ mod tests {
             id: 7,
             source: "system",
         });
+        assert_eq!(
+            connection_error("unavailable", &mut slot),
+            json!({"owner":7,"source":"system"})
+        );
         assert_eq!(stop(&mut slot, 6), Err("runtimeExternal"));
         assert!(slot.as_mut().unwrap().child.try_wait().unwrap().is_none());
         assert_eq!(stop(&mut slot, 7), Ok(()));
@@ -272,6 +288,10 @@ mod tests {
             id: 7,
             source: "managed",
         });
+        assert_eq!(
+            connection_error("unavailable", &mut slot),
+            json!("unavailable")
+        );
         assert!(live(&mut slot).is_none());
         assert!(slot.is_none());
     }
