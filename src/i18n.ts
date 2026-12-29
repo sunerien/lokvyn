@@ -414,6 +414,8 @@ const chinese: Record<string, string> = {
   "Restart Ollama": "重启 Ollama",
   "Stop Ollama": "停止 Ollama",
   "Updating service…": "正在切换服务状态…",
+  "Ollama is running but not responding. You can stop or restart it in Settings.":
+    "Ollama 进程仍在运行，但服务未响应。可在设置中停止或重启。",
   "Ollama was stopped.": "已停止 Ollama。",
   "Wait for active requests and downloads to finish before restarting or stopping Ollama.":
     "请等待当前请求和下载完成，再重启或停止 Ollama。",
